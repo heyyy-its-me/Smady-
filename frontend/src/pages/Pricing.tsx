@@ -3,9 +3,9 @@ import { ArrowRight, Check, Sparkles } from "lucide-react";
 import { Logo } from "@/components/smady/Logo";
 
 const plans: { id: string; name: string; price: string; period: string; description: string; term: string; recommended?: boolean }[] = [
-  { id: "monthly", name: "Monthly Plan", price: "$19", period: "/month", description: "A flexible way to get started.", term: "Monthly subscription after your free trial." },
-  { id: "six-month", name: "6-Month Plan", price: "$100", period: "/ 6 months", description: "A steady rhythm for growing teams.", term: "Six-month subscription plan." },
-  { id: "yearly", name: "Yearly Plan", price: "$200", period: "/year", description: "The best value for the long run.", term: "Annual subscription plan.", recommended: true },
+  { id: "monthly", name: "Monthly Plan", price: "$19.90", period: "per user / month", description: "A flexible way to get started.", term: "Billed monthly per user." },
+  { id: "six-month", name: "6-Month Plan", price: "$99.90", period: "per user / 6 months", description: "A steady rhythm for growing teams.", term: "Paid upfront per user for six months." },
+  { id: "yearly", name: "12-Month Plan", price: "$149.99", period: "per user / 12 months", description: "The best value for the long run.", term: "Paid upfront per user for twelve months.", recommended: true },
 ];
 
 export default function Pricing() {
