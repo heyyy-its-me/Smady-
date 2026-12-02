@@ -7,6 +7,7 @@ import { Eye, EyeOff } from "lucide-react";
 import { toast } from "@/components/ui/sonner";
 import { AuthLayout } from "@/layouts/AuthLayout";
 import { useAuth } from "@/context/AuthContext";
+import { useCheckoutHandoff } from "@/hooks/useCheckoutHandoff";
 
 const schema = z.object({
   email: z.string().email("Enter a valid email"),
@@ -15,14 +16,18 @@ const schema = z.object({
 type FormData = z.infer<typeof schema>;
 
 export default function Login() {
-  const { login } = useAuth();
+  const { login, isAuthenticated } = useAuth();
   const navigate = useNavigate();
+  const checkout = useCheckoutHandoff(isAuthenticated);
   const [showPassword, setShowPassword] = useState(false);
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get("google") === "error") {
       toast.error("Google sign-in could not be completed. Please try again.");
-      window.history.replaceState({}, "", window.location.pathname);
+      const currentUrl = new URL(window.location.href);
+      currentUrl.searchParams.delete("google");
+      currentUrl.searchParams.delete("reason");
+      window.history.replaceState({}, "", `${currentUrl.pathname}${currentUrl.search}${currentUrl.hash}`);
     }
   }, []);
   const {
@@ -35,11 +40,17 @@ export default function Login() {
   const emailVal = watch("email") ?? "";
   const passVal  = watch("password") ?? "";
 
+  const startGoogleLogin = () => {
+    const returnTo = checkout.planId ? `/login?plan=${checkout.planId}` : "/login";
+    const params = new URLSearchParams({ intent: "login", return_to: returnTo });
+    window.location.assign(`/api/auth/google/start?${params.toString()}`);
+  };
+
   const onSubmit = async (data: FormData) => {
     try {
       await login(data.email, data.password);
       toast.success("Welcome back!");
-      navigate("/dashboard");
+      if (!checkout.planId) navigate("/dashboard");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Login failed");
     }
@@ -62,6 +73,11 @@ export default function Login() {
       <p className="mt-1.5 text-[14px]" style={{ color: "rgba(255,255,255,0.4)" }}>
         Log in to keep your pipeline moving.
       </p>
+      {checkout.isStarting && <p role="status" className="mt-4 rounded-xl border border-orange-400/20 bg-orange-400/[0.07] px-4 py-3 text-[13px] text-orange-200">Signed in. Connecting to Stripe Checkout…</p>}
+      {checkout.error && <div role="alert" className="mt-4 rounded-xl border border-red-400/25 bg-red-400/[0.07] px-4 py-3 text-[13px] text-red-200">
+        <p>You&apos;re signed in, but we couldn&apos;t start Stripe Checkout. {checkout.error}</p>
+        <button type="button" onClick={checkout.retryCheckout} disabled={checkout.isStarting} className="mt-3 rounded-full border border-red-300/30 px-4 py-2 text-xs font-semibold transition hover:bg-red-300/10 disabled:opacity-50">Retry Checkout</button>
+      </div>}
 
       {/* Dynamic hint */}
       {msg && (
@@ -119,11 +135,11 @@ export default function Login() {
 
         <button
           type="submit"
-          disabled={isSubmitting}
+          disabled={isSubmitting || checkout.isStarting}
           className="auth-btn-primary h-11 w-full rounded-xl text-[14px] font-semibold"
           data-testid="login-submit-button"
         >
-          {isSubmitting ? "Logging in…" : "Log In →"}
+          {isSubmitting ? "Logging in…" : checkout.isStarting ? "Opening Checkout…" : "Log In →"}
         </button>
       </form>
 
@@ -134,7 +150,7 @@ export default function Login() {
       </div>
       <div className="grid grid-cols-2 gap-3">
         {["Google","Microsoft"].map(p => (
-          <button key={p} type="button" onClick={() => p === "Google" && window.location.assign("/api/auth/google/start?intent=login&return_to=%2Flogin")} className="h-10 rounded-xl text-[13px] font-medium" style={{ background: "rgba(255,255,255,0.05)", color: "rgba(255,255,255,0.6)", border: "1px solid rgba(255,255,255,0.08)" }} data-testid={`login-${p.toLowerCase()}-button`}>
+          <button key={p} type="button" onClick={() => p === "Google" && startGoogleLogin()} className="h-10 rounded-xl text-[13px] font-medium" style={{ background: "rgba(255,255,255,0.05)", color: "rgba(255,255,255,0.6)", border: "1px solid rgba(255,255,255,0.08)" }} data-testid={`login-${p.toLowerCase()}-button`}>
             {p}
           </button>
         ))}
@@ -145,7 +161,7 @@ export default function Login() {
 
       <p className="mt-7 text-center text-[13px]" style={{ color: "rgba(255,255,255,0.35)" }}>
         New to Smady?{" "}
-        <Link to="/signup" className="auth-link font-semibold" data-testid="login-signup-link">
+        <Link to={checkout.planId ? `/signup?plan=${checkout.planId}` : "/signup"} className="auth-link font-semibold" data-testid="login-signup-link">
           Create an account
         </Link>
       </p>

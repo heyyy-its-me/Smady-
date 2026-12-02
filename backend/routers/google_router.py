@@ -92,7 +92,7 @@ def _encode_state(intent: str, nonce: str, user_id: str | None, return_to: str) 
         "type": "google_oauth_state",
         "nonce": nonce,
         "intent": intent,
-        "return_to": return_to if return_to in {"/login", "/signup"} else "/login",
+        "return_to": _safe_auth_return_to(return_to),
         "exp": datetime.now(timezone.utc) + timedelta(minutes=10),
     }
     if user_id:
@@ -102,6 +102,27 @@ def _encode_state(intent: str, nonce: str, user_id: str | None, return_to: str) 
         get_jwt_secret(),
         algorithm="HS256",
     )
+
+
+def _safe_auth_return_to(value: str) -> str:
+    """Allow auth pages with only a validated plan query; reject open redirects."""
+    from urllib.parse import parse_qs, urlsplit
+
+    try:
+        parsed = urlsplit(value)
+        if parsed.path not in {"/login", "/signup"} or parsed.scheme or parsed.netloc or parsed.fragment:
+            return "/login"
+        query = parse_qs(parsed.query, strict_parsing=True)
+        if not query:
+            return parsed.path
+        if set(query) != {"plan"} or len(query["plan"]) != 1:
+            return "/login"
+        plan = query["plan"][0]
+        if plan not in {"monthly", "six-month", "yearly"}:
+            return "/login"
+        return f"{parsed.path}?plan={plan}"
+    except (ValueError, TypeError):
+        return "/login"
 
 
 def _decode_state(state: str | None, cookie_nonce: str | None) -> dict:
@@ -124,11 +145,18 @@ def _decode_state(state: str | None, cookie_nonce: str | None) -> dict:
 
 
 def _redirect(intent: str, return_to: str, reason: str | None = None) -> RedirectResponse:
+    return_to = _safe_auth_return_to(return_to)
     if reason:
         path = "/profile" if intent == "connect" else return_to
-        destination = f"{path}?google=error&reason={reason}"
+        separator = "&" if "?" in path else "?"
+        destination = f"{path}{separator}{urlencode({'google': 'error', 'reason': reason})}"
     else:
-        destination = "/profile?google=connected" if intent == "connect" else "/dashboard?google=connected"
+        if intent == "connect":
+            destination = "/profile?google=connected"
+        elif "?plan=" in return_to:
+            destination = return_to
+        else:
+            destination = "/dashboard?google=connected"
     response = RedirectResponse(destination, status_code=302)
     response.delete_cookie(
         GOOGLE_STATE_COOKIE,
