@@ -35,10 +35,8 @@ export default function Pricing() {
               <h2 className="text-lg font-bold text-white">{plan.name}</h2>
               <p className="mt-2 text-sm text-neutral-400">{plan.description}</p>
               <div className="mt-8 flex items-baseline gap-1.5"><span className="text-4xl font-extrabold tracking-tight text-white">{plan.price}</span><span className="text-sm text-neutral-400">{plan.period}</span></div>
-              <div className="mt-3 inline-flex w-fit rounded-full border border-emerald-400/20 bg-emerald-400/[0.07] px-3 py-1 text-xs font-medium text-emerald-300">One-month free trial</div>
               <p className="mt-5 min-h-10 text-sm leading-6 text-neutral-400">{plan.term}</p>
               <ul className="mt-5 space-y-3 border-t border-white/[0.08] pt-5 text-sm text-neutral-300">
-                <li className="flex items-start gap-2.5"><Check className="mt-0.5 h-4 w-4 shrink-0 text-orange-400" />Full month to explore Smady</li>
                 <li className="flex items-start gap-2.5"><Check className="mt-0.5 h-4 w-4 shrink-0 text-orange-400" />AI-powered sales tools</li>
                 <li className="flex items-start gap-2.5"><Check className="mt-0.5 h-4 w-4 shrink-0 text-orange-400" />{plan.term}</li>
               </ul>
