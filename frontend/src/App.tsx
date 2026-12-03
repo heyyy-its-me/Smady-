@@ -23,6 +23,7 @@ import TermsOfService from "@/pages/TermsOfService";
 import ResetPassword from "@/pages/ResetPassword";
 import WhatWeOffer from "@/pages/WhatWeOffer";
 import Pricing from "@/pages/Pricing";
+import Billing from "@/pages/Billing";
 
 function PageTransition({ children }: { children: ReactNode }) {
   return (
@@ -56,6 +57,7 @@ function AnimatedRoutes() {
           <Route path="/proposals" element={<PageTransition><Proposals /></PageTransition>} />
           <Route path="/reports" element={<PageTransition><Reports /></PageTransition>} />
           <Route path="/profile" element={<PageTransition><Profile /></PageTransition>} />
+          <Route path="/billing" element={<PageTransition><Billing /></PageTransition>} />
         </Route>
       </Routes>
     </AnimatePresence>

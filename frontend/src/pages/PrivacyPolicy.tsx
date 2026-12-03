@@ -14,8 +14,9 @@ export default function PrivacyPolicy() {
           <li><strong>Information you provide:</strong> company/product descriptions, ideal-customer-profile and sales preferences, campaign content, meeting details, notes, and other inputs you choose to submit.</li>
           <li><strong>Lead and business information:</strong> contact details and company information that you upload, enter, or ask Smady to source/enrich. You are responsible for having a lawful basis and any required permissions to provide and use these contacts.</li>
           <li><strong>Service activity:</strong> feature usage, campaign and meeting status, timestamps, error/security records, and support communications.</li>
+          <li><strong>Subscription information:</strong> company plan, Stripe customer/subscription identifiers, subscription status, billing-period dates, cancellation state, and any approved payment grace-period date. Stripe collects and processes payment-method details.</li>
           <li><strong>Google identity data:</strong> if you choose “Sign in with Google,” we receive your Google account's stable subject identifier, verified email, and basic profile information to authenticate you and associate the login with your Smady account.</li>
-          <li><strong>Google API authorization data:</strong> only if you separately choose **Profile → Connect Google**. We receive and store OAuth access/refresh tokens and the granted scopes so the features you request can send email through Gmail and create events/Meet links through Google Calendar. Tokens are encrypted at rest using an application-managed Fernet key. The login-only flow does not request Gmail or Calendar access.</li>
+          <li><strong>Google API authorization data:</strong> only if you separately choose **Profile → Connect Google**. We receive and store OAuth access/refresh tokens and the granted scopes. The full Gmail and Calendar grants allow Smady to read and send email and read, create, and modify calendar events for features you request. Google also grants the technical ability to permanently delete Gmail messages and calendars and share calendars; Smady does not use those extra capabilities. Tokens are encrypted at rest using an application-managed Fernet key. The login-only flow does not request Gmail or Calendar access.</li>
         </ul>
       </section>
 
@@ -24,18 +25,18 @@ export default function PrivacyPolicy() {
         <ul>
           <li>Provide, maintain, and secure your account and requested Smady features.</li>
           <li>Process your business inputs and lead information to generate or organize sales research, campaign drafts, proposals, and meeting workflows.</li>
-          <li>Send a message through your connected Gmail account or create/invite attendees to a Calendar event only when you configure or invoke the corresponding feature.</li>
-          <li>Create a Google Meet conference link as part of a Calendar event when you request a meeting with Meet details.</li>
+          <li>Read or send email through your connected Gmail account only when you configure or invoke the corresponding feature.</li>
+          <li>Read, create, or modify calendar events, invite attendees, and create a Google Meet conference link only when you configure or invoke the corresponding feature.</li>
           <li>Store the resulting campaign/meeting status and link in Smady so you can see the outcome.</li>
           <li>Respond to support requests, prevent abuse, diagnose failures, and comply with legal obligations.</li>
         </ul>
-        <p>We do not use Google API data to serve advertising, sell it, or train generalized AI/ML models. We do not use the Gmail API to read your inbox; the requested Gmail permission is for sending messages. We use Google data only for the user-facing functions described here and as permitted by Google's applicable policies.</p>
+        <p>We do not use Google API data to serve advertising, sell it, or train generalized AI/ML models. The full-access grants are used only for the user-facing functions you request, and not to permanently delete mail or calendars or share calendars. We use Google data only as described here and as permitted by Google's applicable policies.</p>
       </section>
 
       <section>
         <h2>3. Google data, n8n, and service providers</h2>
         <p>Google login is separate from connecting Gmail/Calendar. When you connect Google, your authorization is associated with your Smady user ID. Smady encrypts the Google tokens in its database and uses them to obtain short-lived access tokens for the relevant workflow. The configured n8n workflow may process the campaign/event details and short-lived token to perform the action you requested. Smady does not intentionally send the Google refresh token to n8n. The n8n operator's execution-data retention and logging settings are separately configured; operators must disable or redact token and personal-data retention where practical.</p>
-        <p>We use service providers that operate or support the application, database, hosting, lead/AI processing, and n8n automation. They may process information only as needed to provide the configured service. Google processes data under Google's own terms and privacy policies when you authorize and use Google APIs. We do not sell Google user data or disclose it for advertising. Before launch, the operator must ensure each production provider and its retention/location settings match this policy and any required agreements.</p>
+        <p>We use service providers that operate or support the application, database, hosting, lead/AI processing, n8n automation, and Stripe billing. They may process information only as needed to provide the configured service. Stripe processes payment details under Stripe's terms and privacy policy; Smady stores Stripe billing identifiers and subscription status, not full payment-card details. Google processes data under Google's own terms and privacy policies when you authorize and use Google APIs. We do not sell Google user data or disclose it for advertising. Before launch, the operator must ensure each production provider and its retention/location settings match this policy and any required agreements.</p>
       </section>
 
       <section>

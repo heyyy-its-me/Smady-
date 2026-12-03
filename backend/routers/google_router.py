@@ -19,6 +19,7 @@ from auth import (
     COOKIE_SECURE,
     create_access_token,
     create_refresh_token,
+    customer_has_subscription_access,
     get_current_user,
     get_jwt_secret,
     get_optional_current_user,
@@ -36,11 +37,10 @@ GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
 GOOGLE_USERINFO_URL = "https://openidconnect.googleapis.com/v1/userinfo"
 GOOGLE_REVOKE_URL = "https://oauth2.googleapis.com/revoke"
 GOOGLE_IDENTITY_SCOPES = "openid email profile"
-GOOGLE_INTEGRATION_SCOPES = (
-    f"{GOOGLE_IDENTITY_SCOPES} "
-    "https://www.googleapis.com/auth/gmail.send "
-    "https://www.googleapis.com/auth/calendar.events.owned"
-)
+GOOGLE_GMAIL_SCOPE = "https://mail.google.com/"
+GOOGLE_CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar"
+GOOGLE_FULL_ACCESS_SCOPES = {GOOGLE_GMAIL_SCOPE, GOOGLE_CALENDAR_SCOPE}
+GOOGLE_INTEGRATION_SCOPES = f"{GOOGLE_IDENTITY_SCOPES} {GOOGLE_GMAIL_SCOPE} {GOOGLE_CALENDAR_SCOPE}"
 GOOGLE_STATE_COOKIE = "google_oauth_state"
 GOOGLE_STATE_COOKIE_PATH = "/api/auth/google"
 
@@ -92,7 +92,7 @@ def _encode_state(intent: str, nonce: str, user_id: str | None, return_to: str) 
         "type": "google_oauth_state",
         "nonce": nonce,
         "intent": intent,
-        "return_to": _safe_auth_return_to(return_to),
+        "return_to": return_to if return_to in {"/login", "/signup"} else "/login",
         "exp": datetime.now(timezone.utc) + timedelta(minutes=10),
     }
     if user_id:
@@ -102,27 +102,6 @@ def _encode_state(intent: str, nonce: str, user_id: str | None, return_to: str) 
         get_jwt_secret(),
         algorithm="HS256",
     )
-
-
-def _safe_auth_return_to(value: str) -> str:
-    """Allow auth pages with only a validated plan query; reject open redirects."""
-    from urllib.parse import parse_qs, urlsplit
-
-    try:
-        parsed = urlsplit(value)
-        if parsed.path not in {"/login", "/signup"} or parsed.scheme or parsed.netloc or parsed.fragment:
-            return "/login"
-        query = parse_qs(parsed.query, strict_parsing=True)
-        if not query:
-            return parsed.path
-        if set(query) != {"plan"} or len(query["plan"]) != 1:
-            return "/login"
-        plan = query["plan"][0]
-        if plan not in {"monthly", "six-month", "yearly"}:
-            return "/login"
-        return f"{parsed.path}?plan={plan}"
-    except (ValueError, TypeError):
-        return "/login"
 
 
 def _decode_state(state: str | None, cookie_nonce: str | None) -> dict:
@@ -145,18 +124,11 @@ def _decode_state(state: str | None, cookie_nonce: str | None) -> dict:
 
 
 def _redirect(intent: str, return_to: str, reason: str | None = None) -> RedirectResponse:
-    return_to = _safe_auth_return_to(return_to)
     if reason:
         path = "/profile" if intent == "connect" else return_to
-        separator = "&" if "?" in path else "?"
-        destination = f"{path}{separator}{urlencode({'google': 'error', 'reason': reason})}"
+        destination = f"{path}?google=error&reason={reason}"
     else:
-        if intent == "connect":
-            destination = "/profile?google=connected"
-        elif "?plan=" in return_to:
-            destination = return_to
-        else:
-            destination = "/dashboard?google=connected"
+        destination = "/profile?google=connected" if intent == "connect" else "/dashboard?google=connected"
     response = RedirectResponse(destination, status_code=302)
     response.delete_cookie(
         GOOGLE_STATE_COOKIE,
@@ -180,11 +152,14 @@ async def google_start(
     intent: str = "login",
     return_to: str = "/login",
     user: dict | None = Depends(get_optional_current_user),
+    db: AsyncSession = Depends(get_db),
 ):
     if intent not in {"login", "connect"}:
         raise HTTPException(status_code=400, detail="Invalid Google OAuth intent")
     if intent == "connect" and not user:
         raise HTTPException(status_code=401, detail="Sign in before connecting Google")
+    if intent == "connect" and user and not await customer_has_subscription_access(db, user.get("customer_id")):
+        raise HTTPException(status_code=402, detail="Choose or renew a company subscription before connecting Google")
     client_id, _client_secret, redirect_uri, _cipher = _google_settings(require_encryption=intent == "connect")
     nonce = secrets.token_urlsafe(32)
     state = _encode_state(intent, nonce, user["id"] if intent == "connect" else None, return_to)
@@ -408,8 +383,10 @@ async def google_status(user: dict = Depends(get_current_user), db: AsyncSession
         select(google_accounts.c.email, google_accounts.c.scopes)
         .where(google_accounts.c.user_id == user["id"])
     )).first()
+    granted_scopes = set((row.scopes or "").split()) if row else set()
     return {
-        "connected": bool(row),
+        "connected": bool(row and GOOGLE_FULL_ACCESS_SCOPES.issubset(granted_scopes)),
+        "needs_reconnect": bool(row and not GOOGLE_FULL_ACCESS_SCOPES.issubset(granted_scopes)),
         "email": row.email if row else None,
         "scopes": row.scopes.split() if row and row.scopes else [],
     }
@@ -445,6 +422,13 @@ async def n8n_google_token(
     db: AsyncSession = Depends(get_db),
 ):
     verify_callback_secret(x_callback_secret)
+    account_owner = (await db.execute(
+        select(users.c.customer_id).where(users.c.id == body.user_id)
+    )).first()
+    if not account_owner:
+        raise HTTPException(status_code=404, detail="User was not found")
+    if not await customer_has_subscription_access(db, account_owner.customer_id):
+        raise HTTPException(status_code=402, detail="Company subscription is not active")
     _client_id, client_secret, redirect_uri, cipher = _google_settings(require_encryption=True)
     assert cipher is not None
     row = (await db.execute(
@@ -452,6 +436,8 @@ async def n8n_google_token(
     )).first()
     if not row:
         raise HTTPException(status_code=404, detail="Google is not connected for this user")
+    if not GOOGLE_FULL_ACCESS_SCOPES.issubset(set((row.scopes or "").split())):
+        raise HTTPException(status_code=409, detail="Reconnect Google to grant the required Gmail and Calendar permissions")
 
     now = datetime.now(timezone.utc)
     if row.access_token_encrypted and row.token_expires_at and row.token_expires_at > now + timedelta(seconds=60):

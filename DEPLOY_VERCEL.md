@@ -40,6 +40,10 @@ own GitHub account. Everything below starts from that GitHub repo.
    | `GOOGLE_REDIRECT_URI` | `https://YOUR-FRONTEND-DOMAIN/api/auth/google/callback` (must match the Google OAuth client exactly). |
    | `GOOGLE_TOKEN_ENCRYPTION_KEY` | A Fernet key generated with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`; keep it stable and secret. |
    | `PUBLIC_FRONTEND_URL` | The deployed frontend origin, e.g. `https://smady.vercel.app` (used in reset links). |
+   | `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` | Stripe API and webhook signing secrets; store only in the backend secret manager. |
+   | `STRIPE_PRICE_MONTHLY` / `STRIPE_PRICE_SIX_MONTH` / `STRIPE_PRICE_YEARLY` | Recurring Stripe Price IDs for the three company plans. |
+   | `STRIPE_PAYMENT_GRACE_DAYS` | Approved failed-payment grace period, 0–30 days; defaults to 0. |
+   | `BILLING_ENFORCEMENT_ENABLED` | Set to `true` only when existing customers are ready to subscribe and billing configuration is complete. |
    | `MAILJET_API_KEY` / `MAILJET_API_SECRET` | Mailjet API credentials for transactional password-reset emails; store as Render secrets and rotate the credentials previously pasted into chat. |
    | `MAILJET_FROM_EMAIL` | Sender address verified in your Mailjet account. |
    | `MAILJET_FROM_NAME` | Optional display name; defaults to `Smady`. |
@@ -49,6 +53,8 @@ own GitHub account. Everything below starts from that GitHub repo.
 
 5. Deploy. Note the backend origin assigned by your hosting provider — you need it next.
 6. Sanity check: `curl https://YOUR-BACKEND-URL/api/auth/me` should return `401` (not a connection error) once it's live.
+
+Configure the Stripe webhook and subscription portal as described in [`BILLING_SETUP.md`](BILLING_SETUP.md).
 
 ## 2. Frontend → Vercel
 

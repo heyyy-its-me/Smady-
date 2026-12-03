@@ -16,6 +16,7 @@ const appNavItems = [
   { label: "Meetings", path: "/meetings" },
   { label: "Proposals", path: "/proposals" },
   { label: "Reports", path: "/reports" },
+  { label: "Billing", path: "/billing" },
 ];
 
 export function AppPillNav() {

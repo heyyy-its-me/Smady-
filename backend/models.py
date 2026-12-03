@@ -187,6 +187,25 @@ google_identities = Table(
     schema=DB_SCHEMA,
 )
 
+customer_subscriptions = Table(
+    "customer_subscriptions", metadata,
+    Column("customer_id", UUID(as_uuid=True), ForeignKey("public.customers.id"), primary_key=True),
+    Column("stripe_customer_id", String, unique=True, nullable=True),
+    Column("stripe_subscription_id", String, unique=True, nullable=True),
+    Column("stripe_price_id", String, nullable=True),
+    Column("plan_key", String, nullable=True),
+    Column("status", String, nullable=False, server_default="inactive"),
+    Column("current_period_start", DateTime(timezone=True), nullable=True),
+    Column("current_period_end", DateTime(timezone=True), nullable=True),
+    Column("cancel_at_period_end", Boolean, nullable=False, server_default="false"),
+    Column("grace_period_ends_at", DateTime(timezone=True), nullable=True),
+    # Plan allowances are intentionally unset until product limits are finalized.
+    Column("usage_limits", JSONB, nullable=True),
+    Column("created_at", DateTime(timezone=True), server_default=func.now()),
+    Column("updated_at", DateTime(timezone=True), server_default=func.now(), onupdate=func.now()),
+    schema=DB_SCHEMA,
+)
+
 password_reset_tokens = Table(
     "password_reset_tokens", metadata,
     Column("id", UUID(as_uuid=True), primary_key=True, default=uuid.uuid4),

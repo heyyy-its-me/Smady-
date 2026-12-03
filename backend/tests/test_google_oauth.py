@@ -109,8 +109,8 @@ def test_google_connect_requests_integration_scopes_after_explicit_login(monkeyp
         intent="connect", return_to="/profile", user={"id": "user-123"}
     ))
     params = parse_qs(urlparse(response.headers["location"]).query)
-    assert "gmail.send" in params["scope"][0]
-    assert "calendar.events.owned" in params["scope"][0]
+    assert google_router.GOOGLE_GMAIL_SCOPE in params["scope"][0]
+    assert google_router.GOOGLE_CALENDAR_SCOPE in params["scope"][0]
     assert params["access_type"] == ["offline"]
     assert params["prompt"] == ["consent select_account"]
 

@@ -19,7 +19,7 @@ export default function TermsOfService() {
 
       <section>
         <h2>3. Google and other connected services</h2>
-        <p>If you connect Google, you authorize Smady to use the Gmail send and Calendar event scopes shown in Google's consent screen to perform the features you invoke. Smady does not request Gmail inbox-reading access. Calendar event creation may include attendees and Google Meet conference data. You can disconnect Google from Profile or revoke access in your Google Account. Google services remain subject to Google's terms and availability.</p>
+        <p>If you connect Google, you authorize Smady to use the full Gmail and Calendar scopes shown in Google's consent screen to read and send email and read, create, and modify calendar events for the features you invoke. Google also grants the technical ability to permanently delete Gmail messages and calendars and share calendars; Smady workflows do not use those capabilities. Calendar actions may include attendees and Google Meet conference data. You can disconnect Google from Profile or revoke access in your Google Account. Google services remain subject to Google's terms and availability.</p>
         <p>Some actions are carried out by configured automation providers, including n8n. You instruct Smady to transmit the minimum information necessary to the selected service to complete your requested workflow. Workflow execution can fail, be delayed, or be retried; review status in Smady and avoid duplicate sends/events if a workflow reports an uncertain outcome.</p>
       </section>
 
@@ -36,7 +36,7 @@ export default function TermsOfService() {
 
       <section>
         <h2>6. Plans, availability, and changes</h2>
-        <p>Features, limits, and pricing may change. We will communicate material changes where required. The service depends on networks and third-party APIs, so availability and delivery are not guaranteed. Google may reject, limit, or revoke access to its APIs independently of Smady.</p>
+        <p>Paid plans are offered monthly, every six months, or yearly. A subscription belongs to a company workspace, and users attached to that workspace share its plan and usage allowances. Subscriptions renew for the selected term until canceled. You can cancel through Stripe; access continues through the paid period end. If payment fails or a subscription expires, access may be restricted after any approved grace period. Price and usage allowances will be shown before purchase. The service depends on networks and third-party APIs, so availability and delivery are not guaranteed. Google may reject, limit, or revoke access to its APIs independently of Smady.</p>
       </section>
 
       <section>

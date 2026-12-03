@@ -1,9 +1,9 @@
-import logging
+import asyncio
 import os
-from datetime import datetime, timezone
+import uuid
+from datetime import datetime, timedelta, timezone
 from typing import Literal
 from urllib.parse import urlparse
-from uuid import UUID
 
 import stripe
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
@@ -12,278 +12,338 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from auth import get_current_user
+from auth import customer_has_subscription_access, get_current_user, subscription_access_enabled
 from database import get_db
-from models import stripe_customers, stripe_subscriptions, stripe_webhook_events, users
+from models import customer_subscriptions
 
-logger = logging.getLogger(__name__)
+
 router = APIRouter(prefix="/api/billing", tags=["billing"])
-webhook_router = APIRouter(prefix="/api/stripe", tags=["stripe"])
 
+PLAN_LABELS = {
+    "monthly": "Monthly",
+    "six-month": "Six-Month",
+    "yearly": "Yearly",
+}
 PLAN_PRICE_ENV = {
-    "monthly": "STRIPE_PRICE_ID_MONTHLY",
-    "six-month": "STRIPE_PRICE_ID_SIX_MONTH",
-    "yearly": "STRIPE_PRICE_ID_YEARLY",
+    "monthly": "STRIPE_PRICE_MONTHLY",
+    "six-month": "STRIPE_PRICE_SIX_MONTH",
+    "yearly": "STRIPE_PRICE_YEARLY",
 }
-PlanId = Literal["monthly", "six-month", "yearly"]
-PLAN_PRICE_EXPECTATIONS = {
-    "monthly": (1990, {("month", 1)}),
-    "six-month": (9990, {("month", 6)}),
-    "yearly": (14999, {("year", 1), ("month", 12)}),
-}
+REPLACEABLE_SUBSCRIPTION_STATUSES = {"canceled", "incomplete_expired"}
 
 
 class CheckoutRequest(BaseModel):
-    plan_id: PlanId
+    plan_key: Literal["monthly", "six-month", "yearly"]
 
 
-def stripe_client():
+def _stripe_key() -> str:
     key = os.environ.get("STRIPE_SECRET_KEY", "").strip()
     if not key:
-        raise HTTPException(status_code=503, detail="Stripe payments are not configured")
-    stripe.api_key = key
-    return stripe
+        raise HTTPException(status_code=503, detail="Stripe billing is not configured")
+    return key
 
 
-def public_frontend_url() -> str:
-    base = os.environ.get("PUBLIC_FRONTEND_URL", "").strip().rstrip("/")
-    parsed = urlparse(base)
-    if not base or parsed.scheme not in {"https", "http"} or not parsed.netloc or parsed.path or parsed.query or parsed.fragment:
-        raise HTTPException(status_code=503, detail="PUBLIC_FRONTEND_URL must be configured as the frontend origin")
-    if os.environ.get("APP_ENV", "development").lower() in {"prod", "production"} and parsed.scheme != "https":
-        raise HTTPException(status_code=503, detail="PUBLIC_FRONTEND_URL must use HTTPS in production")
-    return base
+def _stripe_price_id(plan_key: str) -> str:
+    value = os.environ.get(PLAN_PRICE_ENV[plan_key], "").strip()
+    if not value:
+        raise HTTPException(status_code=503, detail=f"The {PLAN_LABELS[plan_key]} plan is not configured in Stripe")
+    return value
 
 
-@router.post("/checkout-session")
+def _frontend_url() -> str:
+    value = os.environ.get("PUBLIC_FRONTEND_URL", "").strip().rstrip("/")
+    parsed = urlparse(value)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc or parsed.path or parsed.query or parsed.fragment:
+        raise HTTPException(status_code=503, detail="The public frontend URL is not configured")
+    return value
+
+
+def _value(obj, key: str, default=None):
+    if isinstance(obj, dict):
+        return obj.get(key, default)
+    return getattr(obj, key, default)
+
+
+def _metadata_value(obj, key: str):
+    metadata = _value(obj, "metadata", {}) or {}
+    return _value(metadata, key)
+
+
+def _period_datetime(value):
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    return datetime.fromtimestamp(int(value), tz=timezone.utc)
+
+
+def _grace_period_days() -> int:
+    try:
+        days = int(os.environ.get("STRIPE_PAYMENT_GRACE_DAYS", "0"))
+    except ValueError as error:
+        raise RuntimeError("STRIPE_PAYMENT_GRACE_DAYS must be a whole number from 0 to 30") from error
+    if days < 0 or days > 30:
+        raise RuntimeError("STRIPE_PAYMENT_GRACE_DAYS must be a whole number from 0 to 30")
+    return days
+
+
+async def _subscription_row(db: AsyncSession, customer_id):
+    customer_uuid = customer_id if isinstance(customer_id, uuid.UUID) else uuid.UUID(str(customer_id))
+    result = await db.execute(
+        select(customer_subscriptions).where(customer_subscriptions.c.customer_id == customer_uuid)
+    )
+    return result.first()
+
+
+@router.get("/plans")
+async def get_plans():
+    return {
+        "plans": [
+            {
+                "key": key,
+                "label": label,
+                "configured": bool(os.environ.get(PLAN_PRICE_ENV[key], "").strip()),
+            }
+            for key, label in PLAN_LABELS.items()
+        ]
+    }
+
+
+@router.get("/status")
+async def billing_status(user: dict = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    row = await _subscription_row(db, user.get("customer_id")) if user.get("customer_id") else None
+    has_access = await customer_has_subscription_access(db, user.get("customer_id"))
+    return {
+        "enforcement_enabled": subscription_access_enabled(),
+        "has_access": has_access,
+        "plan_key": row.plan_key if row else None,
+        "plan_label": PLAN_LABELS.get(row.plan_key) if row else None,
+        "status": row.status if row else "inactive",
+        "current_period_end": row.current_period_end.isoformat() if row and row.current_period_end else None,
+        "cancel_at_period_end": bool(row.cancel_at_period_end) if row else False,
+        "grace_period_ends_at": row.grace_period_ends_at.isoformat() if row and row.grace_period_ends_at else None,
+        "usage_limits": row.usage_limits if row else None,
+        "can_manage": bool(row and row.stripe_customer_id),
+        "has_subscription": bool(row and row.stripe_subscription_id),
+    }
+
+
+@router.post("/checkout")
 async def create_checkout_session(
     body: CheckoutRequest,
     user: dict = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    price_id = os.environ.get(PLAN_PRICE_ENV[body.plan_id], "").strip()
-    if not price_id or not price_id.startswith("price_"):
-        raise HTTPException(status_code=503, detail=f"The {body.plan_id} Stripe Price is not configured")
-    client = stripe_client()
-    base_url = public_frontend_url()
+    if not user.get("customer_id"):
+        raise HTTPException(status_code=400, detail="This account is not attached to a company workspace")
+
+    api_key = _stripe_key()
+    price_id = _stripe_price_id(body.plan_key)
+    frontend_url = _frontend_url()
+    row = await _subscription_row(db, user["customer_id"])
+    if row and row.stripe_subscription_id and row.status not in REPLACEABLE_SUBSCRIPTION_STATUSES:
+        raise HTTPException(status_code=409, detail="Manage the existing company subscription in the billing portal")
+
     try:
-        user_uuid = UUID(user["id"])
-        _validate_stripe_price(client, body.plan_id, price_id)
-        existing_subscription = await db.execute(
-            select(stripe_subscriptions.c.stripe_subscription_id)
-            .where(stripe_subscriptions.c.user_id == user_uuid)
-            .limit(1)
+        stripe_customer_id = row.stripe_customer_id if row else None
+        if not stripe_customer_id:
+            stripe_customer = await asyncio.to_thread(
+                stripe.Customer.create,
+                email=user["email"],
+                name=user.get("company"),
+                metadata={"customer_id": str(user["customer_id"])},
+                api_key=api_key,
+            )
+            stripe_customer_id = stripe_customer.id
+
+        customer_uuid = uuid.UUID(str(user["customer_id"]))
+        insert_stmt = pg_insert(customer_subscriptions).values(
+            customer_id=customer_uuid,
+            stripe_customer_id=stripe_customer_id,
+            stripe_price_id=price_id,
+            plan_key=body.plan_key,
+            status="incomplete",
+            cancel_at_period_end=False,
+            grace_period_ends_at=None,
+            updated_at=datetime.now(timezone.utc),
         )
-        has_subscription_history = existing_subscription.scalar_one_or_none() is not None
-        mapping = await db.execute(
-            select(stripe_customers.c.stripe_customer_id)
-            .where(stripe_customers.c.user_id == user_uuid)
+        insert_stmt = insert_stmt.on_conflict_do_update(
+            index_elements=[customer_subscriptions.c.customer_id],
+            set_={
+                "stripe_customer_id": stripe_customer_id,
+                "stripe_subscription_id": None,
+                "stripe_price_id": price_id,
+                "plan_key": body.plan_key,
+                "status": "incomplete",
+                "cancel_at_period_end": False,
+                "grace_period_ends_at": None,
+                "updated_at": datetime.now(timezone.utc),
+            },
         )
-        customer_id = mapping.scalar_one_or_none()
-        if not customer_id:
-            legacy_mapping = await db.execute(
-                select(stripe_subscriptions.c.stripe_customer_id)
-                .where(stripe_subscriptions.c.user_id == user_uuid)
-                .where(stripe_subscriptions.c.stripe_customer_id.is_not(None))
-                .order_by(stripe_subscriptions.c.updated_at.desc())
-                .limit(1)
-            )
-            customer_id = legacy_mapping.scalar_one_or_none()
-            if customer_id:
-                await db.execute(
-                    pg_insert(stripe_customers)
-                    .values(user_id=user_uuid, stripe_customer_id=customer_id)
-                    .on_conflict_do_nothing()
-                )
-        if not customer_id:
-            # Stripe idempotency makes concurrent/retried requests for this user
-            # converge on one Customer, including if the DB write needs retrying.
-            customer = client.Customer.create(
-                email=user.get("email"),
-                name=user.get("name"),
-                metadata={"user_id": user["id"]},
-                idempotency_key=f"smady-customer-{user['id']}",
-            )
-            customer_id = customer.id
-            await db.execute(
-                pg_insert(stripe_customers)
-                .values(user_id=user_uuid, stripe_customer_id=customer_id)
-                .on_conflict_do_nothing()
-            )
-            await db.commit()
-        params = {
-            "mode": "subscription",
-            "line_items": [{"price": price_id, "quantity": 1}],
-            "client_reference_id": user["id"],
-            "metadata": {"user_id": user["id"], "plan_id": body.plan_id},
-            "subscription_data": {"metadata": {"user_id": user["id"], "plan_id": body.plan_id}},
-            "success_url": f"{base_url}/pricing?checkout=success&session_id={{CHECKOUT_SESSION_ID}}",
-            "cancel_url": f"{base_url}/pricing?checkout=cancelled",
-        }
-        if not user.get("legacy_access") and not has_subscription_history:
-            params["subscription_data"]["trial_period_days"] = 30
-        params["customer"] = customer_id
-        session = client.checkout.Session.create(**params)
-        if not session.url:
-            raise HTTPException(status_code=502, detail="Stripe did not return a Checkout URL")
-        return {"checkout_url": session.url}
-    except stripe.error.StripeError:
-        logger.exception("Stripe Checkout session creation failed for user %s", user["id"])
-        raise HTTPException(status_code=502, detail="Unable to start Stripe Checkout")
+        await db.execute(insert_stmt)
+        await db.commit()
+
+        session = await asyncio.to_thread(
+            stripe.checkout.Session.create,
+            mode="subscription",
+            customer=stripe_customer_id,
+            line_items=[{"price": price_id, "quantity": 1}],
+            success_url=f"{frontend_url}/billing?success=1&session_id={{CHECKOUT_SESSION_ID}}",
+            cancel_url=f"{frontend_url}/billing?checkout=cancelled",
+            metadata={"customer_id": str(customer_uuid), "plan_key": body.plan_key},
+            subscription_data={"metadata": {"customer_id": str(customer_uuid), "plan_key": body.plan_key}},
+            allow_promotion_codes=True,
+            api_key=api_key,
+        )
+    except HTTPException:
+        raise
+    except stripe.StripeError:
+        await db.rollback()
+        raise HTTPException(status_code=502, detail="Stripe could not start checkout. Please try again.")
+    except Exception:
+        await db.rollback()
+        raise HTTPException(status_code=502, detail="Billing checkout is temporarily unavailable")
+
+    return {"url": session.url}
 
 
-def _get(value, key, default=None):
-    return value.get(key, default) if isinstance(value, dict) else getattr(value, key, default)
-
-
-def _unix_datetime(value):
-    return datetime.fromtimestamp(value, tz=timezone.utc) if value else None
-
-
-def _validate_stripe_price(client, plan_id: PlanId, price_id: str):
-    price = client.Price.retrieve(price_id)
-    recurring = _get(price, "recurring", {}) or {}
-    amount, expected_intervals = PLAN_PRICE_EXPECTATIONS[plan_id]
-    interval = (_get(recurring, "interval"), _get(recurring, "interval_count", 1))
-    if (
-        not _get(price, "active", False)
-        or _get(price, "currency", "").lower() != "usd"
-        or _get(price, "unit_amount") != amount
-        or interval not in expected_intervals
-    ):
-        logger.error("Configured Stripe Price %s does not match the %s plan", price_id, plan_id)
-        raise HTTPException(status_code=503, detail=f"The configured Stripe Price for {plan_id} does not match the approved plan")
-
-
-async def _upsert_subscription(db: AsyncSession, subscription, event_created: int, fallback_user_id=None):
-    sub_id = _get(subscription, "id")
-    if not sub_id:
-        return
-    metadata = _get(subscription, "metadata", {}) or {}
-    user_id = metadata.get("user_id") or fallback_user_id
+@router.post("/portal")
+async def create_billing_portal(
+    user: dict = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    row = await _subscription_row(db, user.get("customer_id")) if user.get("customer_id") else None
+    if not row or not row.stripe_customer_id:
+        raise HTTPException(status_code=404, detail="No Stripe customer is linked to this company")
     try:
-        user_uuid = UUID(str(user_id))
-    except (ValueError, TypeError):
-        logger.warning("Stripe subscription %s has no valid Smady user association", sub_id)
-        return
-    exists = await db.execute(select(users.c.id).where(users.c.id == user_uuid))
-    if not exists.scalar_one_or_none():
-        logger.warning("Stripe subscription %s references an unknown Smady user", sub_id)
-        return
-    items = _get(_get(subscription, "items", {}), "data", []) or []
-    price_id = None
-    if items:
-        price_id = _get(items[0], "price", {})
-        price_id = _get(price_id, "id")
-    period_end_value = _get(subscription, "current_period_end")
-    if not period_end_value and items:
-        period_end_value = _get(items[0], "current_period_end")
-    period_end = _unix_datetime(period_end_value)
-    cancel_at = _unix_datetime(_get(subscription, "cancel_at"))
-    canceled_at = _unix_datetime(_get(subscription, "canceled_at"))
-    customer_id = _get(subscription, "customer")
-    stmt = pg_insert(stripe_subscriptions).values(
-        user_id=user_uuid,
-        stripe_subscription_id=sub_id,
-        stripe_customer_id=customer_id,
-        stripe_price_id=price_id,
-        plan_id=metadata.get("plan_id"),
-        status=_get(subscription, "status", "unknown"),
-        current_period_end=period_end,
-        cancel_at_period_end=bool(_get(subscription, "cancel_at_period_end", False)),
-        cancel_at=cancel_at,
-        canceled_at=canceled_at,
-        last_event_created=event_created,
-    ).on_conflict_do_update(
-        index_elements=["stripe_subscription_id"],
-        set_={
-            "user_id": user_uuid,
-            "stripe_customer_id": customer_id,
-            "stripe_price_id": price_id,
-            "plan_id": metadata.get("plan_id"),
-            "status": _get(subscription, "status", "unknown"),
-            "current_period_end": period_end,
-            "cancel_at_period_end": bool(_get(subscription, "cancel_at_period_end", False)),
-            "cancel_at": cancel_at,
-            "canceled_at": canceled_at,
-            "last_event_created": event_created,
-        },
-        where=stripe_subscriptions.c.last_event_created <= event_created,
-    )
-    await db.execute(stmt)
+        session = await asyncio.to_thread(
+            stripe.billing_portal.Session.create,
+            customer=row.stripe_customer_id,
+            return_url=f"{_frontend_url()}/billing",
+            api_key=_stripe_key(),
+        )
+    except HTTPException:
+        raise
+    except stripe.StripeError:
+        raise HTTPException(status_code=502, detail="Stripe could not open billing management")
+    return {"url": session.url}
+
+
+async def _sync_subscription(db: AsyncSession, subscription) -> None:
+    customer_id = _metadata_value(subscription, "customer_id")
+    stripe_customer_id = _value(subscription, "customer")
+    if stripe_customer_id and not isinstance(stripe_customer_id, str):
+        stripe_customer_id = _value(stripe_customer_id, "id")
+
+    existing = None
     if customer_id:
-        await db.execute(
-            pg_insert(stripe_customers)
-            .values(user_id=user_uuid, stripe_customer_id=customer_id)
-            .on_conflict_do_nothing()
+        try:
+            existing = await _subscription_row(db, uuid.UUID(str(customer_id)))
+        except ValueError:
+            existing = None
+    if not existing and stripe_customer_id:
+        result = await db.execute(
+            select(customer_subscriptions).where(customer_subscriptions.c.stripe_customer_id == stripe_customer_id)
         )
+        existing = result.first()
+    if not existing:
+        return
+
+    status = _value(subscription, "status", "incomplete")
+
+    items = _value(_value(subscription, "items", {}), "data", []) or []
+    first_item = items[0] if items else None
+    price = _value(first_item, "price", {}) if first_item else {}
+    price_id = _value(price, "id") or existing.stripe_price_id
+    plan_key = _metadata_value(subscription, "plan_key") or existing.plan_key
+    if plan_key not in PLAN_LABELS:
+        plan_key = next((key for key, env_name in PLAN_PRICE_ENV.items() if os.environ.get(env_name) == price_id), None)
+
+    grace_period_ends_at = None
+    if status == "past_due":
+        grace_period_ends_at = existing.grace_period_ends_at
+        if grace_period_ends_at is None:
+            grace_period_ends_at = datetime.now(timezone.utc) + timedelta(days=_grace_period_days())
+
+    period_start = _value(subscription, "current_period_start")
+    period_end = _value(subscription, "current_period_end")
+    if first_item:
+        period_start = period_start or _value(first_item, "current_period_start")
+        period_end = period_end or _value(first_item, "current_period_end")
+
+    updates = {
+        "stripe_customer_id": stripe_customer_id or existing.stripe_customer_id,
+        "stripe_subscription_id": _value(subscription, "id"),
+        "stripe_price_id": price_id,
+        "plan_key": plan_key,
+        "status": status,
+        "current_period_start": _period_datetime(period_start),
+        "current_period_end": _period_datetime(period_end),
+        "cancel_at_period_end": bool(_value(subscription, "cancel_at_period_end", False)),
+        "grace_period_ends_at": grace_period_ends_at,
+        "updated_at": datetime.now(timezone.utc),
+    }
+    await db.execute(
+        customer_subscriptions.update()
+        .where(customer_subscriptions.c.customer_id == existing.customer_id)
+        .values(**updates)
+    )
+    await db.commit()
 
 
-@webhook_router.post("/webhook")
+async def _fetch_and_sync_subscription(db: AsyncSession, subscription_id: str) -> None:
+    subscription = await asyncio.to_thread(
+        stripe.Subscription.retrieve,
+        subscription_id,
+        api_key=_stripe_key(),
+    )
+    await _sync_subscription(db, subscription)
+
+
+@router.post("/webhook")
 async def stripe_webhook(
     request: Request,
     stripe_signature: str | None = Header(default=None, alias="Stripe-Signature"),
     db: AsyncSession = Depends(get_db),
 ):
-    signing_secret = os.environ.get("STRIPE_WEBHOOK_SECRET", "").strip()
-    if not signing_secret:
+    secret = os.environ.get("STRIPE_WEBHOOK_SECRET", "").strip()
+    if not secret:
         raise HTTPException(status_code=503, detail="Stripe webhook verification is not configured")
     if not stripe_signature:
-        raise HTTPException(status_code=400, detail="Missing Stripe-Signature header")
-    payload = await request.body()
+        raise HTTPException(status_code=400, detail="Missing Stripe signature")
     try:
-        event = stripe.Webhook.construct_event(payload, stripe_signature, signing_secret)
-    except (ValueError, stripe.error.SignatureVerificationError):
-        raise HTTPException(status_code=400, detail="Invalid Stripe webhook signature")
+        event = stripe.Webhook.construct_event(await request.body(), stripe_signature, secret)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid Stripe webhook signature or payload")
 
-    event_id = event["id"]
-    event_type = event["type"]
-    event_created = int(event.get("created", 0))
-    inserted = await db.execute(
-        pg_insert(stripe_webhook_events)
-        .values(event_id=event_id, event_type=event_type)
-        .on_conflict_do_nothing(index_elements=["event_id"])
-        .returning(stripe_webhook_events.c.event_id)
-    )
-    if not inserted.scalar_one_or_none():
+    event_type = _value(event, "type", "")
+    event_object = _value(_value(event, "data", {}), "object", {})
+    try:
+        if event_type in {"customer.subscription.created", "customer.subscription.updated", "customer.subscription.deleted"}:
+            await _sync_subscription(db, event_object)
+        elif event_type == "checkout.session.completed":
+            subscription_id = _value(event_object, "subscription")
+            if isinstance(subscription_id, dict):
+                subscription_id = subscription_id.get("id")
+            if subscription_id:
+                await _fetch_and_sync_subscription(db, subscription_id)
+        elif event_type in {"invoice.payment_failed", "invoice.payment_succeeded"}:
+            subscription_id = _value(event_object, "subscription")
+            if not subscription_id:
+                parent = _value(event_object, "parent", {}) or {}
+                details = _value(parent, "subscription_details", {}) or {}
+                subscription_id = _value(details, "subscription")
+            if isinstance(subscription_id, dict):
+                subscription_id = subscription_id.get("id")
+            if subscription_id:
+                await _fetch_and_sync_subscription(db, subscription_id)
+    except HTTPException:
+        raise
+    except stripe.StripeError:
         await db.rollback()
-        return {"received": True, "duplicate": True}
+        raise HTTPException(status_code=502, detail="Stripe subscription could not be synchronized")
+    except Exception:
+        await db.rollback()
+        raise HTTPException(status_code=500, detail="Subscription update could not be saved")
 
-    obj = event["data"]["object"]
-    if event_type in {
-        "checkout.session.completed",
-        "checkout.session.async_payment_succeeded",
-        "checkout.session.async_payment_failed",
-    }:
-        subscription_id = _get(obj, "subscription")
-        if subscription_id:
-            try:
-                subscription = stripe_client().Subscription.retrieve(subscription_id)
-                await _upsert_subscription(db, subscription, event_created, _get(obj, "client_reference_id"))
-            except stripe.error.StripeError:
-                await db.rollback()
-                logger.exception("Could not retrieve subscription for verified Checkout event %s", event_id)
-                raise HTTPException(status_code=500, detail="Unable to process subscription event")
-    elif event_type in {"customer.subscription.created", "customer.subscription.updated", "customer.subscription.deleted"}:
-        try:
-            latest = stripe_client().Subscription.retrieve(_get(obj, "id"))
-            await _upsert_subscription(db, latest, event_created)
-        except stripe.error.StripeError:
-            await db.rollback()
-            logger.exception("Could not retrieve subscription for verified event %s", event_id)
-            raise HTTPException(status_code=500, detail="Unable to process subscription event")
-    elif event_type in {"invoice.paid", "invoice.payment_failed"}:
-        # Subscription status is authoritative in Stripe; refresh its record after
-        # successful and failed recurring invoice payments.
-        subscription_id = _get(obj, "subscription")
-        if subscription_id:
-            try:
-                subscription = stripe_client().Subscription.retrieve(subscription_id)
-                await _upsert_subscription(db, subscription, event_created)
-            except stripe.error.StripeError:
-                await db.rollback()
-                logger.exception("Could not retrieve subscription for verified invoice event %s", event_id)
-                raise HTTPException(status_code=500, detail="Unable to process invoice event")
-
-    await db.commit()
     return {"received": True}

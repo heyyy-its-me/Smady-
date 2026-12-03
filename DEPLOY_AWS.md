@@ -35,6 +35,10 @@ Use **"Save to GitHub"** in the Emergent chat input to push this repo to your ow
    | `GOOGLE_REDIRECT_URI` | `https://YOUR-FRONTEND-DOMAIN/api/auth/google/callback` (the frontend must proxy `/api/*` to this backend, including the callback) |
    | `GOOGLE_TOKEN_ENCRYPTION_KEY` | A stable Fernet key generated with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"` |
    | `PUBLIC_FRONTEND_URL` | The deployed frontend origin, e.g. `https://smady.vercel.app` (used in reset links) |
+   | `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` | Stripe API and webhook signing secrets; store only in the backend secret manager. |
+   | `STRIPE_PRICE_MONTHLY` / `STRIPE_PRICE_SIX_MONTH` / `STRIPE_PRICE_YEARLY` | Recurring Stripe Price IDs for the three company plans. |
+   | `STRIPE_PAYMENT_GRACE_DAYS` | Approved failed-payment grace period, 0–30 days; defaults to 0. |
+   | `BILLING_ENFORCEMENT_ENABLED` | Set to `true` only when existing customers are ready to subscribe and billing configuration is complete. |
    | `MAILJET_API_KEY` / `MAILJET_API_SECRET` | Mailjet API credentials for transactional password-reset emails; store as EB secrets and rotate the credentials previously pasted into chat |
    | `MAILJET_FROM_EMAIL` | Sender address verified in your Mailjet account |
    | `MAILJET_FROM_NAME` | Optional display name; defaults to `Smady` |
@@ -49,6 +53,8 @@ Use **"Save to GitHub"** in the Emergent chat input to push this repo to your ow
 6. Deploy: `eb create smady-backend-env` (first time) or `eb deploy` (subsequent updates).
 7. For HTTPS: put an Application Load Balancer in front (EB can provision one automatically —
    choose "load balanced" environment type) and attach an ACM certificate for your domain.
+
+Configure the Stripe webhook and subscription portal as described in [`BILLING_SETUP.md`](BILLING_SETUP.md).
 
 ## 2. Frontend → AWS Amplify Hosting
 

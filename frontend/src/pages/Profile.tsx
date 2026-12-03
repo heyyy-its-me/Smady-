@@ -10,7 +10,7 @@ import { Link } from "react-router-dom";
 export default function Profile() {
   const { user } = useAuth();
   const [copiedField, setCopiedField] = useState<string | null>(null);
-  const [googleStatus, setGoogleStatus] = useState<{ connected: boolean; email: string | null } | null>(null);
+  const [googleStatus, setGoogleStatus] = useState<{ connected: boolean; needs_reconnect?: boolean; email: string | null } | null>(null);
   const [disconnectingGoogle, setDisconnectingGoogle] = useState(false);
   const [googleDisclosureAccepted, setGoogleDisclosureAccepted] = useState(false);
 
@@ -141,12 +141,14 @@ export default function Profile() {
             <h3 className="font-display text-lg font-bold text-ink">Google account</h3>
             <p className="mt-1 text-sm text-muted">
               {googleStatus?.connected
-                ? `Connected as ${googleStatus.email}. Smady and your n8n workflows can send mail and create calendar events.`
-                : "Connect the Google account you want Smady and n8n to use for email and calendar events."}
+                ? `Connected as ${googleStatus.email}. Gmail and Calendar are authorized for the actions you request.`
+                : googleStatus?.needs_reconnect
+                  ? `Connected as ${googleStatus.email} with older permissions. Reconnect to grant the Gmail and Calendar access now required.`
+                  : "Connect the Google account you want Smady and n8n to use for email and calendar actions."}
             </p>
             {!googleStatus?.connected && (
               <div className="mt-4 max-w-2xl rounded-xl border border-primary-100 bg-primary-50/70 p-4 text-sm leading-relaxed text-ink">
-                <p><strong>What access means:</strong> Connecting Google lets Smady use Gmail to send messages you request and your owned Google Calendar to create events and Meet links. Smady does not read your inbox. OAuth tokens are encrypted in Smady and short-lived access tokens are passed to the configured n8n workflow to complete the requested action.</p>
+                <p><strong>What access means:</strong> Connecting Google requests full Gmail and Calendar access so Smady can read and send email and read, create, and modify calendar events when you request those actions. Google's full-access grants also permit permanent deletion of Gmail messages and calendars and sharing calendars. Smady workflows do not use those extra capabilities. OAuth tokens are encrypted in Smady and short-lived access tokens are passed to the configured n8n workflow to complete the requested action.</p>
                 <p className="mt-2">We do not use Google data for advertising or generalized AI training. Read our <Link to="/privacy" className="font-semibold text-primary-700 underline">Privacy Policy</Link> for details.</p>
                 <label className="mt-3 flex cursor-pointer items-start gap-2">
                   <input
@@ -181,7 +183,7 @@ export default function Profile() {
               data-testid="google-connect-button"
             >
               <Link2 className="h-4 w-4" />
-              Connect Google
+              {googleStatus?.needs_reconnect ? "Reconnect Google" : "Connect Google"}
             </button>
           )}
         </div>

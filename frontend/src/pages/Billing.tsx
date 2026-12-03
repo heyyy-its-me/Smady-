@@ -1,0 +1,174 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ArrowRight, CheckCircle2, CreditCard, RefreshCw } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { toast } from "@/components/ui/sonner";
+import { PageHeader } from "@/layouts/PageHeader";
+import { api, formatApiError } from "@/lib/api";
+
+type BillingStatus = {
+  enforcement_enabled: boolean;
+  has_access: boolean;
+  plan_key: string | null;
+  plan_label: string | null;
+  status: string;
+  current_period_end: string | null;
+  cancel_at_period_end: boolean;
+  grace_period_ends_at: string | null;
+  usage_limits: Record<string, number> | null;
+  can_manage: boolean;
+  has_subscription: boolean;
+};
+
+const plans = [
+  { key: "monthly", label: "Monthly", detail: "Billed every month" },
+  { key: "six-month", label: "Six-Month", detail: "Billed every six months" },
+  { key: "yearly", label: "Yearly", detail: "Billed every year" },
+];
+
+const replaceableStatuses = new Set(["canceled", "incomplete_expired"]);
+
+export default function Billing() {
+  const navigate = useNavigate();
+  const [status, setStatus] = useState<BillingStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [checkoutSucceeded, setCheckoutSucceeded] = useState(false);
+  const hasManageableSubscription = !!status?.can_manage;
+  const canChoosePlan = !status?.has_subscription || replaceableStatuses.has(status.status);
+  const subscriptionConfirmed = status?.status === "active" || status?.status === "trialing";
+  const formattedPeriodEnd = useMemo(() => {
+    if (!status?.current_period_end) return null;
+    return new Date(status.current_period_end).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
+  }, [status?.current_period_end]);
+
+  const refreshStatus = useCallback(async () => {
+    const { data } = await api.get<BillingStatus>("/billing/status");
+    setStatus(data);
+    return data;
+  }, []);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    setCheckoutSucceeded(params.get("success") === "1");
+    if (params.get("checkout") === "cancelled") toast.info("Checkout was canceled. You can choose a plan when you're ready.");
+    refreshStatus()
+      .catch((error) => toast.error(formatApiError(error)))
+      .finally(() => setLoading(false));
+    if (params.has("success") || params.has("checkout")) {
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+  }, [refreshStatus]);
+
+  useEffect(() => {
+    if (!checkoutSucceeded || subscriptionConfirmed) return;
+    const interval = window.setInterval(() => {
+      refreshStatus().catch(() => undefined);
+    }, 3000);
+    const timeout = window.setTimeout(() => setCheckoutSucceeded(false), 45000);
+    return () => {
+      window.clearInterval(interval);
+      window.clearTimeout(timeout);
+    };
+  }, [checkoutSucceeded, refreshStatus, subscriptionConfirmed]);
+
+  useEffect(() => {
+    if (checkoutSucceeded && subscriptionConfirmed) {
+      toast.success("Company subscription is active");
+      navigate("/dashboard", { replace: true });
+    }
+  }, [checkoutSucceeded, navigate, subscriptionConfirmed]);
+
+  const startCheckout = async (planKey: string) => {
+    setBusy(true);
+    try {
+      const { data } = await api.post<{ url: string }>("/billing/checkout", { plan_key: planKey });
+      window.location.assign(data.url);
+    } catch (error) {
+      toast.error(formatApiError(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openPortal = async () => {
+    setBusy(true);
+    try {
+      const { data } = await api.post<{ url: string }>("/billing/portal");
+      window.location.assign(data.url);
+    } catch (error) {
+      toast.error(formatApiError(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6" data-testid="billing-page">
+      <PageHeader title="Company plan" subtitle="Manage the subscription and shared usage allowances for your company." />
+
+      {loading ? (
+        <div className="rounded-2xl border border-border bg-surface p-8 text-sm text-muted">Loading billing details…</div>
+      ) : (
+        <>
+          {status?.enforcement_enabled && !status.has_access && (
+            <div className="rounded-2xl border border-amber-300/40 bg-amber-50 p-5 text-sm text-amber-950" role="status">
+              Your company needs an active subscription to use Smady. Choose a plan below or update the payment method in Stripe.
+            </div>
+          )}
+          {checkoutSucceeded && !subscriptionConfirmed && (
+            <div className="rounded-2xl border border-primary-200 bg-primary-50 p-5 text-sm text-ink" role="status">
+              <RefreshCw className="mr-2 inline h-4 w-4 animate-spin" /> Payment received. Waiting for Stripe to confirm the subscription…
+            </div>
+          )}
+
+          <section className="rounded-2xl border border-border bg-surface p-6 shadow-card" aria-labelledby="current-plan-title">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+              <div>
+                <h2 id="current-plan-title" className="text-lg font-bold text-ink">Current subscription</h2>
+                <p className="mt-2 text-sm text-muted">
+                  {status?.plan_label
+                    ? `${status.plan_label} plan · ${status.status.replaceAll("_", " ")}`
+                    : status?.enforcement_enabled
+                      ? "No company subscription is active."
+                      : "Subscription enforcement is not enabled for this deployment."}
+                </p>
+                {formattedPeriodEnd && <p className="mt-1 text-sm text-muted">Current period ends {formattedPeriodEnd}{status?.cancel_at_period_end ? " · set to cancel" : ""}</p>}
+                {status?.grace_period_ends_at && status.status === "past_due" && (
+                  <p className="mt-1 text-sm text-amber-700">Payment grace period ends {new Date(status.grace_period_ends_at).toLocaleDateString()}.</p>
+                )}
+                {!status?.usage_limits && <p className="mt-2 text-xs text-muted">Plan usage allowances will appear here after they are finalized.</p>}
+              </div>
+              {hasManageableSubscription && (
+                <button type="button" onClick={openPortal} disabled={busy} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-border px-4 text-sm font-semibold text-ink transition hover:border-primary-300 hover:text-primary-700 disabled:opacity-50" data-testid="billing-manage-button">
+                  <CreditCard className="h-4 w-4" /> Manage billing in Stripe
+                </button>
+              )}
+              {!status?.enforcement_enabled && <CheckCircle2 className="hidden h-5 w-5 text-emerald-600 sm:block" aria-label="Access enabled" />}
+            </div>
+          </section>
+
+          {canChoosePlan && (
+            <section aria-labelledby="available-plans-title">
+              <div className="mb-4">
+                <h2 id="available-plans-title" className="text-lg font-bold text-ink">Choose a company plan</h2>
+                <p className="mt-1 text-sm text-muted">Stripe displays the configured price and billing terms before you pay. Company members share the same plan.</p>
+              </div>
+              <div className="grid gap-4 md:grid-cols-3">
+                {plans.map((plan) => (
+                  <article key={plan.key} className="flex flex-col rounded-2xl border border-border bg-surface p-6 shadow-card" data-testid={`billing-plan-${plan.key}`}>
+                    <h3 className="text-base font-bold text-ink">{plan.label}</h3>
+                    <p className="mt-2 text-sm text-muted">{plan.detail}</p>
+                    <p className="mt-5 text-sm text-muted">Price shown securely at Stripe checkout</p>
+                    <button type="button" onClick={() => startCheckout(plan.key)} disabled={busy} className="mt-6 inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary-600 px-4 text-sm font-semibold text-white transition hover:bg-primary-700 disabled:opacity-50" data-testid={`billing-checkout-${plan.key}`}>
+                      Continue to checkout <ArrowRight className="h-4 w-4" />
+                    </button>
+                  </article>
+                ))}
+              </div>
+            </section>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

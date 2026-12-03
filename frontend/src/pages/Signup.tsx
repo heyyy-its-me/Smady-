@@ -7,7 +7,7 @@ import { Eye, EyeOff } from "lucide-react";
 import { toast } from "@/components/ui/sonner";
 import { AuthLayout } from "@/layouts/AuthLayout";
 import { useAuth } from "@/context/AuthContext";
-import { useCheckoutHandoff } from "@/hooks/useCheckoutHandoff";
+import { api } from "@/lib/api";
 
 const schema = z.object({
   fullName: z.string().min(2, "Enter your full name"),
@@ -34,9 +34,8 @@ function pwStrength(pw: string) {
 const STEPS = ["Your info", "Set password", "You're in"];
 
 export default function Signup() {
-  const { signup, isAuthenticated } = useAuth();
+  const { signup } = useAuth();
   const navigate = useNavigate();
-  const checkout = useCheckoutHandoff(isAuthenticated);
   const [terms, setTerms] = useState(false);
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -44,10 +43,7 @@ export default function Signup() {
     const params = new URLSearchParams(window.location.search);
     if (params.get("google") === "error") {
       toast.error("Google sign-in could not be completed. Please try again.");
-      const currentUrl = new URL(window.location.href);
-      currentUrl.searchParams.delete("google");
-      currentUrl.searchParams.delete("reason");
-      window.history.replaceState({}, "", `${currentUrl.pathname}${currentUrl.search}${currentUrl.hash}`);
+      window.history.replaceState({}, "", window.location.pathname);
     }
   }, []);
 
@@ -68,29 +64,27 @@ export default function Signup() {
 
   const strength = useMemo(() => pwStrength(password), [password]);
 
-  const startGoogleLogin = () => {
-    const returnTo = checkout.planId ? `/signup?plan=${checkout.planId}` : "/signup";
-    const params = new URLSearchParams({ intent: "login", return_to: returnTo });
-    window.location.assign(`/api/auth/google/start?${params.toString()}`);
-  };
-
   const onSubmit = async (data: FormData) => {
+    let accountCreated = false;
     try {
       await signup(data.fullName, data.email, data.company, data.password);
+      accountCreated = true;
+      const selectedPlan = new URLSearchParams(window.location.search).get("plan");
+      if (selectedPlan === "monthly" || selectedPlan === "six-month" || selectedPlan === "yearly") {
+        const { data: checkout } = await api.post<{ url: string }>("/billing/checkout", { plan_key: selectedPlan });
+        window.location.assign(checkout.url);
+        return;
+      }
       toast.success("Account created — welcome to Smady!");
-      if (!checkout.planId) navigate("/dashboard");
+      navigate("/dashboard");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Signup failed");
+      if (accountCreated) navigate("/billing");
     }
   };
 
   return (
     <AuthLayout mode="signup">
-      {checkout.isStarting && <p role="status" className="mb-4 rounded-xl border border-orange-400/20 bg-orange-400/[0.07] px-4 py-3 text-[13px] text-orange-200">Account ready. Connecting to Stripe Checkout…</p>}
-      {checkout.error && <div role="alert" className="mb-4 rounded-xl border border-red-400/25 bg-red-400/[0.07] px-4 py-3 text-[13px] text-red-200">
-        <p>You&apos;re signed in, but we couldn&apos;t start Stripe Checkout. {checkout.error}</p>
-        <button type="button" onClick={checkout.retryCheckout} disabled={checkout.isStarting} className="mt-3 rounded-full border border-red-300/30 px-4 py-2 text-xs font-semibold transition hover:bg-red-300/10 disabled:opacity-50">Retry Checkout</button>
-      </div>}
       {/* Progress indicator */}
       <div className="mb-6 flex items-center gap-2">
         {STEPS.map((s, i) => (
@@ -177,11 +171,11 @@ export default function Signup() {
 
         <button
           type="submit"
-          disabled={isSubmitting || checkout.isStarting}
+          disabled={isSubmitting}
           className="auth-btn-primary h-11 w-full rounded-xl text-[14px] font-semibold"
           data-testid="signup-submit-button"
         >
-          {isSubmitting ? "Creating account…" : checkout.isStarting ? "Opening Checkout…" : "Create Free Account"}
+          {isSubmitting ? "Creating account…" : "Create Free Account"}
         </button>
       </form>
 
@@ -192,7 +186,7 @@ export default function Signup() {
       </div>
       <div className="grid grid-cols-2 gap-3">
         {["Google","Microsoft"].map(p => (
-          <button key={p} type="button" onClick={() => p === "Google" && startGoogleLogin()} className="h-10 rounded-xl text-[13px] font-medium" style={{ background: "rgba(255,255,255,0.05)", color: "rgba(255,255,255,0.5)", border: "1px solid rgba(255,255,255,0.08)" }} data-testid={`signup-${p.toLowerCase()}-button`}>
+          <button key={p} type="button" onClick={() => p === "Google" && window.location.assign("/api/auth/google/start?intent=login&return_to=%2Fsignup")} className="h-10 rounded-xl text-[13px] font-medium" style={{ background: "rgba(255,255,255,0.05)", color: "rgba(255,255,255,0.5)", border: "1px solid rgba(255,255,255,0.08)" }} data-testid={`signup-${p.toLowerCase()}-button`}>
             {p}
           </button>
         ))}
@@ -202,7 +196,7 @@ export default function Signup() {
       </p>
       <p className="mt-5 text-center text-[13px]" style={{ color: "rgba(255,255,255,0.35)" }}>
         Already have an account?{" "}
-        <Link to={checkout.planId ? `/login?plan=${checkout.planId}` : "/login"} className="auth-link font-semibold" data-testid="signup-login-link">Log in</Link>
+        <Link to="/login" className="auth-link font-semibold" data-testid="signup-login-link">Log in</Link>
       </p>
     </AuthLayout>
   );

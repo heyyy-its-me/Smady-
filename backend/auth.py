@@ -2,6 +2,7 @@ import os
 import base64
 import hashlib
 import secrets
+import uuid
 import bcrypt
 import jwt
 from datetime import datetime, timezone, timedelta
@@ -11,11 +12,16 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from database import get_db
-from models import users, login_attempts, customers
+from models import users, login_attempts, customers, customer_subscriptions
 
 JWT_ALGORITHM = "HS256"
 MAX_ATTEMPTS = 5
 LOCKOUT_MINUTES = 15
+SUBSCRIPTION_PLAN_LABELS = {
+    "monthly": "Monthly Plan",
+    "six-month": "Six-Month Plan",
+    "yearly": "Yearly Plan",
+}
 
 # The frontend proxies /api same-origin (Vite dev proxy / Vercel rewrite), so cookies are
 # first-party by default (Lax, Secure). Override via env only if you call the backend cross-origin.
@@ -174,10 +180,82 @@ def user_public(row, company: str | None = None) -> dict:
         "name": row.full_name,
         "email": row.email,
         "company": company,
-        "plan": "Pro Plan",
+        "plan": "No active plan",
         "customer_id": str(row.customer_id) if row.customer_id else None,
         "created_at": row.created_at.isoformat() if row.created_at else None,
     }
+
+
+def subscription_access_enabled() -> bool:
+    return os.environ.get("BILLING_ENFORCEMENT_ENABLED", "false").strip().lower() == "true"
+
+
+def _subscription_is_entitled(row, now: datetime | None = None) -> bool:
+    if not row:
+        return False
+    now = now or datetime.now(timezone.utc)
+    status = (row.status or "").lower()
+    if status in {"active", "trialing"}:
+        return bool(row.current_period_end and row.current_period_end > now)
+    if status == "past_due":
+        return bool(row.grace_period_ends_at and row.grace_period_ends_at > now)
+    return False
+
+
+async def customer_has_subscription_access(db: AsyncSession, customer_id) -> bool:
+    if not subscription_access_enabled():
+        return True
+    if not customer_id:
+        return False
+    try:
+        customer_uuid = customer_id if isinstance(customer_id, uuid.UUID) else uuid.UUID(str(customer_id))
+    except (TypeError, ValueError):
+        return False
+    result = await db.execute(
+        select(customer_subscriptions).where(customer_subscriptions.c.customer_id == customer_uuid)
+    )
+    return _subscription_is_entitled(result.first())
+
+
+async def attach_subscription_fields(db: AsyncSession, user: dict) -> dict:
+    customer_id = user.get("customer_id")
+    row = None
+    if customer_id:
+        try:
+            customer_uuid = customer_id if isinstance(customer_id, uuid.UUID) else uuid.UUID(str(customer_id))
+        except (TypeError, ValueError):
+            customer_uuid = None
+        if customer_uuid:
+            result = await db.execute(
+                select(customer_subscriptions).where(customer_subscriptions.c.customer_id == customer_uuid)
+            )
+            row = result.first()
+    entitled = _subscription_is_entitled(row)
+    user["billing_access"] = entitled or not subscription_access_enabled()
+    user["plan"] = SUBSCRIPTION_PLAN_LABELS.get(row.plan_key, "No active plan") if entitled and row else "No active plan"
+    return user
+
+
+def _subscription_check_exempt(request: Request) -> bool:
+    path = request.url.path
+    return (
+        path.startswith("/api/auth/")
+        or path.startswith("/api/billing/")
+        or path in {"/api/integrations/google", "/api/integrations/google/status"}
+    )
+
+
+async def _enforce_subscription_for_request(request: Request, db: AsyncSession, user: dict) -> None:
+    await attach_subscription_fields(db, user)
+    entitled = user["billing_access"]
+    if subscription_access_enabled() and not entitled and not _subscription_check_exempt(request):
+        raise HTTPException(
+            status_code=402,
+            detail={
+                "code": "subscription_required",
+                "message": "Choose or renew a company subscription to continue using Smady.",
+            },
+        )
 
 
 async def fetch_company_name(db: AsyncSession, customer_id) -> str | None:
@@ -210,7 +288,9 @@ async def get_current_user(request: Request, db: AsyncSession = Depends(get_db))
     if not row:
         raise HTTPException(status_code=401, detail="User not found")
     company = await fetch_company_name(db, row.customer_id)
-    return user_public(row, company)
+    user = user_public(row, company)
+    await _enforce_subscription_for_request(request, db, user)
+    return user
 
 
 async def get_optional_current_user(request: Request, db: AsyncSession = Depends(get_db)) -> dict | None:
@@ -236,7 +316,9 @@ async def get_optional_current_user(request: Request, db: AsyncSession = Depends
     if not row:
         raise HTTPException(status_code=401, detail="User not found")
     company = await fetch_company_name(db, row.customer_id)
-    return user_public(row, company)
+    user = user_public(row, company)
+    await _enforce_subscription_for_request(request, db, user)
+    return user
 
 
 async def check_lockout(db: AsyncSession, identifier: str):
