@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { Menu, X } from "lucide-react";
 import { Logo } from "@/components/smady/Logo";
 
 /* ─── Injected global styles (keyframes + custom classes) ─── */
@@ -419,8 +420,10 @@ function ScrollProgress() {
 }
 
 function NavBar() {
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
   return (
-    <nav className="lv2-nav sticky top-0 z-50 flex items-center justify-between px-6 py-4 max-w-screen-xl mx-auto" style={{ position: "sticky", top: 0, zIndex: 50 }}>
+    <nav aria-label="Main navigation" className="lv2-nav sticky top-0 z-50 relative flex items-center justify-between px-6 py-4 max-w-screen-xl mx-auto" style={{ position: "sticky", top: 0, zIndex: 50 }}>
       {/* Logo */}
       <div style={{ filter: "brightness(1.1)" }}>
         <Logo dark />
@@ -436,7 +439,7 @@ function NavBar() {
         ))}
       </div>
       {/* Right actions */}
-      <div className="flex items-center gap-3">
+      <div className="hidden md:flex items-center gap-3">
         <div className="hidden sm:flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1.5">
           <span className="h-2 w-2 rounded-full animate-pulse" style={{ background: "#22c55e" }} />
           <span className="text-[12px] font-medium text-neutral-300">Live</span>
@@ -457,6 +460,26 @@ function NavBar() {
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
         </Link>
       </div>
+      <button
+        type="button"
+        className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/10 bg-white/5 text-neutral-200 transition-colors hover:bg-white/10 md:hidden"
+        aria-label={mobileMenuOpen ? "Close navigation menu" : "Open navigation menu"}
+        aria-expanded={mobileMenuOpen}
+        aria-controls="lv2-mobile-navigation"
+        data-testid="landing-mobile-menu-toggle"
+        onClick={() => setMobileMenuOpen(open => !open)}
+      >
+        {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+      </button>
+      {mobileMenuOpen && (
+        <div id="lv2-mobile-navigation" className="absolute left-4 right-4 top-full mt-2 rounded-2xl border border-white/10 bg-[#111112] p-3 shadow-2xl md:hidden">
+          <Link to="/what-we-offer" onClick={() => setMobileMenuOpen(false)} data-testid="landing-mobile-what-we-offer-link" className="flex min-h-11 items-center rounded-xl px-3 text-sm font-medium text-neutral-200 transition-colors hover:bg-white/5 hover:text-white">What We Offer</Link>
+          <Link to="/pricing" onClick={() => setMobileMenuOpen(false)} data-testid="landing-mobile-pricing-link" className="flex min-h-11 items-center rounded-xl px-3 text-sm font-medium text-neutral-200 transition-colors hover:bg-white/5 hover:text-white">Pricing</Link>
+          <div className="my-2 border-t border-white/10" />
+          <Link to="/login" onClick={() => setMobileMenuOpen(false)} className="flex min-h-11 items-center rounded-xl px-3 text-sm font-medium text-neutral-300 transition-colors hover:bg-white/5 hover:text-white">Log in</Link>
+          <Link to="/signup" onClick={() => setMobileMenuOpen(false)} className="mt-1 flex min-h-11 items-center justify-center rounded-full bg-orange-500 px-4 text-sm font-semibold text-white transition-colors hover:bg-orange-400">Sign up free</Link>
+        </div>
+      )}
     </nav>
   );
 }

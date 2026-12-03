@@ -108,10 +108,13 @@ export default function Pricing() {
       <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-[-18rem] h-[34rem] w-[50rem] -translate-x-1/2 rounded-full bg-orange-600/10 blur-[130px]" />
       <header className="relative z-10 mx-auto flex max-w-6xl items-center justify-between px-5 py-5 sm:px-8">
         <Link to="/" aria-label="Smady home"><Logo dark /></Link>
-        <nav className="flex items-center gap-3 sm:gap-6">
+        <nav aria-label="Main navigation" className="flex max-w-[72%] flex-wrap items-center justify-end gap-x-3 gap-y-1 text-xs sm:max-w-none sm:gap-6 sm:text-sm">
+          <Link to="/what-we-offer" className="flex min-h-10 items-center text-neutral-400 transition hover:text-white sm:hidden">What We Offer</Link>
+          <Link to="/pricing" className="flex min-h-10 items-center text-neutral-300 transition hover:text-white sm:hidden">Pricing</Link>
+          <Link to="/" className="flex min-h-10 items-center text-neutral-400 transition hover:text-white sm:hidden">Home</Link>
           <Link to="/" className="hidden text-sm text-neutral-400 transition hover:text-white sm:inline">Home</Link>
-          <Link to="/login" className="text-sm text-neutral-300 transition hover:text-white">Log in</Link>
-          <Link to="/signup" className="rounded-full bg-orange-500 px-4 py-2 text-sm font-semibold text-white transition hover:bg-orange-400">Sign up</Link>
+          <Link to="/login" className="flex min-h-10 items-center text-neutral-300 transition hover:text-white sm:min-h-0 sm:text-sm">Log in</Link>
+          <Link to="/signup" className="flex min-h-10 items-center rounded-full bg-orange-500 px-4 py-2 font-semibold text-white transition hover:bg-orange-400 sm:min-h-0 sm:text-sm">Sign up</Link>
         </nav>
       </header>
 
