@@ -272,9 +272,11 @@ async def stripe_webhook(
             await db.rollback()
             logger.exception("Could not retrieve subscription for verified event %s", event_id)
             raise HTTPException(status_code=500, detail="Unable to process subscription event")
-    elif event_type in {"invoice.paid", "invoice.payment_failed"}:
+    elif event_type in {"invoice.paid", "invoice.payment_failed", "invoice.payment_action_required"}:
         # Subscription status is authoritative in Stripe; refresh its record after
-        # successful and failed recurring invoice payments.
+        # successful, failed, and action-required recurring invoice payments. A
+        # past_due/incomplete status keeps workspace access disabled until Stripe
+        # reports a recoverable active or trialing status again.
         subscription_id = _get(obj, "subscription")
         if subscription_id:
             try:
@@ -284,6 +286,8 @@ async def stripe_webhook(
                 await db.rollback()
                 logger.exception("Could not retrieve subscription for verified invoice event %s", event_id)
                 raise HTTPException(status_code=500, detail="Unable to process invoice event")
+        else:
+            logger.warning("Ignoring invoice event %s without a subscription reference", event_id)
 
     await db.commit()
     return {"received": True}
