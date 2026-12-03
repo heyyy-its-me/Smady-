@@ -13,7 +13,7 @@ load_dotenv(ROOT_DIR / '.env')
 
 from database import init_db, engine
 from routers import auth_router, google_router, icp_router, leads_router, outreach_router, dashboard_router, meetings_router, proposals_router, history_router, billing_router
-from auth import validate_security_configuration
+from auth import validate_security_configuration, validate_subscription_cutover
 
 
 def allowed_origins() -> list[str]:
@@ -36,6 +36,7 @@ HSTS_ENABLED = os.environ.get("HSTS_ENABLED", "false").lower() == "true"
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     validate_security_configuration()
+    validate_subscription_cutover()
     if APP_ENV in {"production", "prod"} and not TRUSTED_ORIGINS:
         raise RuntimeError("CORS_ORIGINS must include the frontend origin in production")
     await init_db()

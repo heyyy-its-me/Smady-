@@ -148,6 +148,45 @@ pricing_packages = Table(
     extend_existing=True,
 )
 
+# Stripe billing records are app-owned and live in DB_SCHEMA. Stripe remains the
+# source of truth for amounts and subscription state; these rows provide ownership
+# and idempotency for verified webhook events.
+stripe_subscriptions = Table(
+    "stripe_subscriptions", metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True, default=uuid.uuid4),
+    Column("user_id", UUID(as_uuid=True), ForeignKey("public.users.id"), nullable=False),
+    Column("stripe_subscription_id", String, nullable=False, unique=True),
+    Column("stripe_customer_id", String),
+    Column("stripe_price_id", String),
+    Column("plan_id", String),
+    Column("status", String, nullable=False),
+    Column("current_period_end", DateTime(timezone=True)),
+    Column("cancel_at_period_end", Boolean, nullable=False, server_default="false"),
+    Column("cancel_at", DateTime(timezone=True)),
+    Column("canceled_at", DateTime(timezone=True)),
+    Column("last_event_created", BigInteger, nullable=False, server_default="0"),
+    Column("created_at", DateTime(timezone=True), server_default=func.now()),
+    Column("updated_at", DateTime(timezone=True), server_default=func.now(), onupdate=func.now()),
+    schema=DB_SCHEMA,
+)
+
+stripe_customers = Table(
+    "stripe_customers", metadata,
+    Column("user_id", UUID(as_uuid=True), ForeignKey("public.users.id"), primary_key=True),
+    Column("stripe_customer_id", String, nullable=False, unique=True),
+    Column("created_at", DateTime(timezone=True), server_default=func.now()),
+    Column("updated_at", DateTime(timezone=True), server_default=func.now(), onupdate=func.now()),
+    schema=DB_SCHEMA,
+)
+
+stripe_webhook_events = Table(
+    "stripe_webhook_events", metadata,
+    Column("event_id", String, primary_key=True),
+    Column("event_type", String, nullable=False),
+    Column("processed_at", DateTime(timezone=True), server_default=func.now()),
+    schema=DB_SCHEMA,
+)
+
 # ── App-internal tables (own schema, e.g. "smady") — brand new / created by us.
 # Kept isolated from the real "public" schema table names (leads, meetings, proposals, etc.)
 # to avoid any collision with the live n8n-managed data.
