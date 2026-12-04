@@ -278,6 +278,23 @@ export function AppPillNav() {
                 {item.label}
               </Link>
             ))}
+            <div className="my-2 border-t border-white/10" />
+            <Link
+              to="/what-we-offer"
+              onClick={() => setMobileOpen(false)}
+              data-testid="mobile-nav-link-what-we-offer"
+              className="flex min-h-11 items-center rounded-lg px-3 py-2 text-sm font-medium text-body transition-colors hover:bg-white/10 hover:text-ink"
+            >
+              What We Offer
+            </Link>
+            <Link
+              to="/pricing"
+              onClick={() => setMobileOpen(false)}
+              data-testid="mobile-nav-link-pricing"
+              className="flex min-h-11 items-center rounded-lg px-3 py-2 text-sm font-medium text-body transition-colors hover:bg-white/10 hover:text-ink"
+            >
+              Pricing
+            </Link>
           </motion.div>
         )}
       </AnimatePresence>

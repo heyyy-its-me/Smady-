@@ -174,7 +174,97 @@ def clear_auth_cookies(response):
     response.delete_cookie("refresh_token", path=REFRESH_COOKIE_PATH, httponly=True, secure=COOKIE_SECURE, samesite=COOKIE_SAMESITE)
 
 
-def user_public(row, company: str | None = None) -> dict:
+PLAN_NAMES = {"monthly": "Monthly Plan", "six-month": "6-Month Plan", "yearly": "Yearly Plan"}
+SUBSCRIPTION_CUTOVER_ENV = "STRIPE_SUBSCRIPTION_CUTOVER_AT"
+
+
+def get_subscription_cutover() -> datetime | None:
+    value = os.environ.get(SUBSCRIPTION_CUTOVER_ENV, "").strip()
+    if not value:
+        return None
+    try:
+        cutover = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise RuntimeError(f"{SUBSCRIPTION_CUTOVER_ENV} must be an ISO-8601 timestamp with a timezone") from exc
+    if cutover.tzinfo is None or cutover.utcoffset() is None:
+        raise RuntimeError(f"{SUBSCRIPTION_CUTOVER_ENV} must include a timezone, such as Z or +00:00")
+    return cutover.astimezone(timezone.utc)
+
+
+def validate_subscription_cutover() -> None:
+    cutover = get_subscription_cutover()
+    if APP_ENV in {"prod", "production"} and cutover is None:
+        raise RuntimeError(f"{SUBSCRIPTION_CUTOVER_ENV} must be configured in production")
+    if APP_ENV in {"prod", "production"} and cutover > datetime.now(timezone.utc):
+        raise RuntimeError(f"{SUBSCRIPTION_CUTOVER_ENV} must not be in the future")
+
+
+def _created_before_cutover(created_at: datetime | None, cutover: datetime | None) -> bool:
+    if created_at is None or cutover is None:
+        return False
+    if created_at.tzinfo is None or created_at.utcoffset() is None:
+        created_at = created_at.replace(tzinfo=timezone.utc)
+    return created_at.astimezone(timezone.utc) < cutover
+
+
+def build_subscription_state(rows, created_at: datetime | None, cutover: datetime | None = None) -> dict:
+    """Resolve Stripe entitlement and legacy transition access independently."""
+    cutover = cutover if cutover is not None else get_subscription_cutover()
+    now = datetime.now(timezone.utc)
+    active_rows = [
+        row for row in rows
+        if row.status in {"active", "trialing"}
+        and (row.current_period_end is None or row.current_period_end > now)
+    ]
+    current = max(
+        active_rows,
+        key=lambda row: row.current_period_end or datetime.max.replace(tzinfo=timezone.utc),
+        default=rows[0] if rows else None,
+    )
+    subscription_active = current is not None and current in active_rows
+    legacy_access = _created_before_cutover(created_at, cutover)
+    plan_id = current.plan_id if subscription_active else None
+    subscription_status = current.status if current is not None else "inactive"
+    if subscription_active:
+        plan = PLAN_NAMES.get(plan_id, "Active subscription")
+        access_type = "trialing" if subscription_status == "trialing" else "paid"
+    elif legacy_access:
+        plan = "Legacy access"
+        access_type = "legacy"
+    else:
+        plan = "No active subscription"
+        access_type = "none"
+    return {
+        "plan": plan,
+        "subscription_status": subscription_status,
+        "subscription_active": subscription_active,
+        "legacy_access": legacy_access,
+        "workspace_access": subscription_active or legacy_access,
+        "access_type": access_type,
+        "cancel_at_period_end": bool(current.cancel_at_period_end) if current is not None else False,
+        "cancel_at": current.cancel_at.isoformat() if current and current.cancel_at else None,
+        "canceled_at": current.canceled_at.isoformat() if current and current.canceled_at else None,
+    }
+
+
+async def fetch_subscription_state(db: AsyncSession, user_id, created_at: datetime | None = None) -> dict:
+    result = await db.execute(
+        select(stripe_subscriptions)
+        .where(stripe_subscriptions.c.user_id == user_id)
+        .order_by(stripe_subscriptions.c.updated_at.desc())
+    )
+    return build_subscription_state(result.fetchall(), created_at)
+
+
+def user_public(row, company: str | None = None, subscription_state: dict | None = None) -> dict:
+    billing = subscription_state or {
+        "plan": "No active subscription",
+        "subscription_status": "inactive",
+        "subscription_active": False,
+        "cancel_at_period_end": False,
+        "cancel_at": None,
+        "canceled_at": None,
+    }
     return {
         "id": str(row.id),
         "name": row.full_name,

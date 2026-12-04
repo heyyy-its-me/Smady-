@@ -56,3 +56,11 @@ async def init_db():
             f'ALTER TABLE "{DB_SCHEMA}".outreach_campaigns '
             'ADD COLUMN IF NOT EXISTS recipients_opted_in_at TIMESTAMPTZ'
         ))
+        await conn.execute(text(
+            f'ALTER TABLE "{DB_SCHEMA}".stripe_subscriptions '
+            'ADD COLUMN IF NOT EXISTS plan_id VARCHAR, '
+            'ADD COLUMN IF NOT EXISTS cancel_at_period_end BOOLEAN NOT NULL DEFAULT false, '
+            'ADD COLUMN IF NOT EXISTS cancel_at TIMESTAMPTZ, '
+            'ADD COLUMN IF NOT EXISTS canceled_at TIMESTAMPTZ, '
+            'ADD COLUMN IF NOT EXISTS last_event_created BIGINT NOT NULL DEFAULT 0'
+        ))

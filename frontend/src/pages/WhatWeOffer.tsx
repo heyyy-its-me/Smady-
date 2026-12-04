@@ -41,10 +41,12 @@ export default function WhatWeOffer() {
       <header className="border-b border-white/10 bg-[#080808]/90 backdrop-blur-xl">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-4 sm:px-6">
           <Link to="/" aria-label="Smady home"><Logo dark /></Link>
-          <nav className="flex items-center gap-3 text-sm font-medium sm:gap-5">
-            <Link to="/" className="text-neutral-400 transition-colors hover:text-white">Home</Link>
-            <Link to="/login" className="text-neutral-400 transition-colors hover:text-white">Log in</Link>
-            <Link to="/signup" className="rounded-full bg-primary-500 px-4 py-2 text-white transition-colors hover:bg-primary-600">Get started</Link>
+          <nav aria-label="Main navigation" className="flex max-w-[72%] flex-wrap items-center justify-end gap-x-3 gap-y-1 text-xs font-medium sm:max-w-none sm:gap-5 sm:text-sm">
+            <Link to="/what-we-offer" className="flex min-h-10 items-center text-neutral-300 transition-colors hover:text-white sm:hidden">What We Offer</Link>
+            <Link to="/pricing" className="flex min-h-10 items-center text-neutral-400 transition-colors hover:text-white sm:hidden">Pricing</Link>
+            <Link to="/" className="flex min-h-10 items-center text-neutral-400 transition-colors hover:text-white sm:min-h-0">Home</Link>
+            <Link to="/login" className="flex min-h-10 items-center text-neutral-400 transition-colors hover:text-white sm:min-h-0">Log in</Link>
+            <Link to="/signup" className="flex min-h-10 items-center rounded-full bg-primary-500 px-4 py-2 text-white transition-colors hover:bg-primary-600 sm:min-h-0">Get started</Link>
           </nav>
         </div>
       </header>

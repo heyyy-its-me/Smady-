@@ -36,6 +36,7 @@ HSTS_ENABLED = os.environ.get("HSTS_ENABLED", "false").lower() == "true"
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     validate_security_configuration()
+    validate_subscription_cutover()
     if APP_ENV in {"production", "prod"} and not TRUSTED_ORIGINS:
         raise RuntimeError("CORS_ORIGINS must include the frontend origin in production")
     await init_db()
@@ -65,6 +66,8 @@ app.include_router(dashboard_router.router)
 app.include_router(meetings_router.router)
 app.include_router(proposals_router.router)
 app.include_router(history_router.router)
+app.include_router(billing_router.router)
+app.include_router(billing_router.webhook_router)
 
 
 @app.middleware("http")
