@@ -3,10 +3,10 @@ import { ArrowRight, Check, Sparkles } from "lucide-react";
 import { Logo } from "@/components/smady/Logo";
 import { useAuth } from "@/context/AuthContext";
 
-const plans: { id: string; name: string; period: string; description: string; term: string; recommended?: boolean }[] = [
-  { id: "monthly", name: "Monthly Plan", period: "Billed monthly", description: "A flexible way to get started.", term: "Monthly company subscription." },
-  { id: "six-month", name: "Six-Month Plan", period: "Billed every six months", description: "A steady rhythm for growing teams.", term: "Six-month company subscription." },
-  { id: "yearly", name: "Yearly Plan", period: "Billed yearly", description: "The best value for the long run.", term: "Yearly company subscription.", recommended: true },
+const plans: { id: string; name: string; price: string; unit: string; period: string; description: string; recommended?: boolean }[] = [
+  { id: "monthly", name: "Monthly Plan", price: "$19.90", unit: "per user / month", period: "Billed monthly per user.", description: "A flexible way to get started." },
+  { id: "six-month", name: "6-Month Plan", price: "$99.90", unit: "per user / 6 months", period: "Paid upfront per user for six months.", description: "A steady rhythm for growing teams." },
+  { id: "yearly", name: "12-Month Plan", price: "$149.99", unit: "per user / 12 months", period: "Paid upfront per user for twelve months.", description: "The best value for the long run.", recommended: true },
 ];
 
 export default function Pricing() {
@@ -16,13 +16,10 @@ export default function Pricing() {
       <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-[-18rem] h-[34rem] w-[50rem] -translate-x-1/2 rounded-full bg-orange-600/10 blur-[130px]" />
       <header className="relative z-10 mx-auto flex max-w-6xl items-center justify-between px-5 py-5 sm:px-8">
         <Link to="/" aria-label="Smady home"><Logo dark /></Link>
-        <nav aria-label="Main navigation" className="flex max-w-[72%] flex-wrap items-center justify-end gap-x-3 gap-y-1 text-xs sm:max-w-none sm:gap-6 sm:text-sm">
-          <Link to="/what-we-offer" className="flex min-h-10 items-center text-neutral-400 transition hover:text-white sm:hidden">What We Offer</Link>
-          <Link to="/pricing" className="flex min-h-10 items-center text-neutral-300 transition hover:text-white sm:hidden">Pricing</Link>
-          <Link to="/" className="flex min-h-10 items-center text-neutral-400 transition hover:text-white sm:hidden">Home</Link>
+        <nav className="flex items-center gap-3 sm:gap-6">
           <Link to="/" className="hidden text-sm text-neutral-400 transition hover:text-white sm:inline">Home</Link>
-          <Link to="/login" className="flex min-h-10 items-center text-neutral-300 transition hover:text-white sm:min-h-0 sm:text-sm">Log in</Link>
-          <Link to="/signup" className="flex min-h-10 items-center rounded-full bg-orange-500 px-4 py-2 font-semibold text-white transition hover:bg-orange-400 sm:min-h-0 sm:text-sm">Sign up</Link>
+          <Link to="/login" className="text-sm text-neutral-300 transition hover:text-white">Log in</Link>
+          <Link to="/signup" className="rounded-full bg-orange-500 px-4 py-2 text-sm font-semibold text-white transition hover:bg-orange-400">Sign up</Link>
         </nav>
       </header>
 
@@ -39,13 +36,14 @@ export default function Pricing() {
               {plan.recommended && <span className="absolute right-5 top-5 rounded-full border border-orange-300/20 bg-orange-400/10 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-orange-200">Recommended</span>}
               <h2 className="text-lg font-bold text-white">{plan.name}</h2>
               <p className="mt-2 text-sm text-neutral-400">{plan.description}</p>
-              <div className="mt-8 text-sm font-semibold text-white">Price shown at secure Stripe checkout</div>
-              <div className="mt-3 text-xs text-neutral-400">{plan.period}</div>
-              <p className="mt-5 min-h-10 text-sm leading-6 text-neutral-400">{plan.term}</p>
+              <div className="mt-8 flex items-baseline gap-2 text-white">
+                <span className="text-3xl font-extrabold tracking-tight">{plan.price}</span>
+                <span className="text-sm text-neutral-400">{plan.unit}</span>
+              </div>
+              <p className="mt-5 min-h-10 text-sm leading-6 text-neutral-400">{plan.period}</p>
               <ul className="mt-5 space-y-3 border-t border-white/[0.08] pt-5 text-sm text-neutral-300">
                 <li className="flex items-start gap-2.5"><Check className="mt-0.5 h-4 w-4 shrink-0 text-orange-400" />AI-powered sales tools</li>
-                <li className="flex items-start gap-2.5"><Check className="mt-0.5 h-4 w-4 shrink-0 text-orange-400" />{plan.term}</li>
-                <li className="flex items-start gap-2.5"><Check className="mt-0.5 h-4 w-4 shrink-0 text-orange-400" />One shared company subscription</li>
+                <li className="flex items-start gap-2.5"><Check className="mt-0.5 h-4 w-4 shrink-0 text-orange-400" />{plan.period}</li>
               </ul>
               <Link to={isAuthenticated ? "/billing" : `/signup?plan=${plan.id}`} data-testid={`pricing-buy-now-${plan.id}`} className={`mt-8 inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-5 text-sm font-semibold transition ${plan.recommended ? "bg-orange-500 text-white hover:bg-orange-400" : "border border-white/15 bg-white/[0.04] text-white hover:border-orange-400/40 hover:bg-orange-400/10"}`}>
                 Choose Plan <ArrowRight className="h-4 w-4" />
@@ -57,10 +55,10 @@ export default function Pricing() {
         <section className="mx-auto mt-16 max-w-5xl overflow-hidden rounded-3xl border border-orange-400/20 bg-gradient-to-r from-[#1a120d] via-[#121111] to-[#111113] px-6 py-9 text-center sm:px-10 sm:py-11">
           <span className="text-xs font-semibold uppercase tracking-[0.18em] text-orange-300">One plan for your company</span>
           <h2 className="mt-3 text-2xl font-bold tracking-tight sm:text-3xl">Shared access across your workspace</h2>
-          <p className="mx-auto mt-3 max-w-2xl text-sm leading-6 text-neutral-400 sm:text-base">Everyone in a company workspace uses the same subscription. Usage allowances are being finalized and will be shown before launch.</p>
+          <p className="mx-auto mt-3 max-w-2xl text-sm leading-6 text-neutral-400 sm:text-base">A company workspace shares one subscription. Prices are per user; usage allowances will be published once finalized.</p>
           <Link to={isAuthenticated ? "/billing" : "/signup?plan=monthly"} data-testid="pricing-monthly-cta" className="mt-6 inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-orange-500 px-6 text-sm font-semibold text-white transition hover:bg-orange-400">Choose a Plan <ArrowRight className="h-4 w-4" /></Link>
         </section>
-        <p className="mx-auto mt-6 max-w-3xl text-center text-xs leading-5 text-neutral-500">Final pricing and company usage allowances will be published before plans are sold.</p>
+        <p className="mx-auto mt-6 max-w-3xl text-center text-xs leading-5 text-neutral-500">All prices are in USD. Company usage allowances will be published once finalized.</p>
       </section>
       <footer className="border-t border-white/[0.07] px-5 py-6 text-center text-xs text-neutral-500">© {new Date().getFullYear()} Smady · <Link to="/" className="transition hover:text-white">Back to home</Link></footer>
     </main>

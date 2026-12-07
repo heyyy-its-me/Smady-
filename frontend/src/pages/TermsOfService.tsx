@@ -36,7 +36,7 @@ export default function TermsOfService() {
 
       <section>
         <h2>6. Plans, availability, and changes</h2>
-        <p>Paid plans are offered monthly, every six months, or yearly. A subscription belongs to a company workspace, and users attached to that workspace share its plan and usage allowances. Subscriptions renew for the selected term until canceled. You can cancel through Stripe; access continues through the paid period end. If payment fails or a subscription expires, access may be restricted after any approved grace period. Price and usage allowances will be shown before purchase. The service depends on networks and third-party APIs, so availability and delivery are not guaranteed. Google may reject, limit, or revoke access to its APIs independently of Smady.</p>
+        <p>Paid plans are offered for one month at $19.90 per user, six months at $99.90 per user, or twelve months at $149.99 per user. Prices are in USD. A subscription belongs to a company workspace, and users attached to that workspace share its plan and usage allowances. Subscriptions renew for the selected term until canceled. You can cancel through Stripe; access continues through the paid period end. If payment fails or a subscription expires, access may be restricted after any approved grace period. Usage allowances will be shown once finalized. The service depends on networks and third-party APIs, so availability and delivery are not guaranteed. Google may reject, limit, or revoke access to its APIs independently of Smady.</p>
       </section>
 
       <section>

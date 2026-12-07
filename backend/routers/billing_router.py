@@ -22,7 +22,7 @@ router = APIRouter(prefix="/api/billing", tags=["billing"])
 PLAN_LABELS = {
     "monthly": "Monthly",
     "six-month": "Six-Month",
-    "yearly": "Yearly",
+    "yearly": "12-Month",
 }
 PLAN_PRICE_ENV = {
     "monthly": "STRIPE_PRICE_MONTHLY",

@@ -4,7 +4,7 @@ Smady stores one subscription per `public.customers.id`, so users attached to th
 
 ## Configure Stripe
 
-1. Create recurring Stripe Prices for a monthly term, a six-month term (`interval=month`, `interval_count=6`), and a yearly term. Confirm currency and amounts with the product owner before publishing them.
+1. In Stripe, create USD recurring Prices matching the public plans: **$19.90 per user monthly** (`interval=month`, `interval_count=1`), **$99.90 per user every six months** (`interval=month`, `interval_count=6`), and **$149.99 per user every twelve months** (`interval=year`, `interval_count=1`). Set the corresponding `STRIPE_PRICE_*` variables to these Price IDs so Checkout matches the amounts displayed in Smady.
 2. Add these values to the backend secret manager:
    - `STRIPE_SECRET_KEY`
    - `STRIPE_WEBHOOK_SECRET`
@@ -21,4 +21,4 @@ The backend creates the `customer_subscriptions` table in the configured applica
 
 ## Usage limits
 
-The subscription record has a nullable `usage_limits` field for the final company-wide plan allowances. It remains unset until product limits are confirmed. Lead, ICP-run, and email quotas are not enforced until those values and their measurement windows are agreed and implemented.
+The subscription record has a nullable `usage_limits` field for the final company-wide plan allowances. It remains unset until product limits are confirmed. Lead, ICP-run, and email quotas are not enforced until those values and their measurement windows are agreed and implemented. The current Checkout integration creates one subscription item at quantity 1; per-seat quantity management is not implemented yet.

@@ -20,9 +20,9 @@ type BillingStatus = {
 };
 
 const plans = [
-  { key: "monthly", label: "Monthly", detail: "Billed every month" },
-  { key: "six-month", label: "Six-Month", detail: "Billed every six months" },
-  { key: "yearly", label: "Yearly", detail: "Billed every year" },
+  { key: "monthly", label: "Monthly", price: "$19.90", unit: "per user / month", detail: "Billed monthly per user." },
+  { key: "six-month", label: "6-Month", price: "$99.90", unit: "per user / 6 months", detail: "Paid upfront per user for six months." },
+  { key: "yearly", label: "12-Month", price: "$149.99", unit: "per user / 12 months", detail: "Paid upfront per user for twelve months." },
 ];
 
 const replaceableStatuses = new Set(["canceled", "incomplete_expired"]);
@@ -151,14 +151,17 @@ export default function Billing() {
             <section aria-labelledby="available-plans-title">
               <div className="mb-4">
                 <h2 id="available-plans-title" className="text-lg font-bold text-ink">Choose a company plan</h2>
-                <p className="mt-1 text-sm text-muted">Stripe displays the configured price and billing terms before you pay. Company members share the same plan.</p>
+                <p className="mt-1 text-sm text-muted">Each displayed price is per user. Stripe confirms the configured price and billing terms before payment; the company workspace shares one subscription.</p>
               </div>
               <div className="grid gap-4 md:grid-cols-3">
                 {plans.map((plan) => (
                   <article key={plan.key} className="flex flex-col rounded-2xl border border-border bg-surface p-6 shadow-card" data-testid={`billing-plan-${plan.key}`}>
                     <h3 className="text-base font-bold text-ink">{plan.label}</h3>
-                    <p className="mt-2 text-sm text-muted">{plan.detail}</p>
-                    <p className="mt-5 text-sm text-muted">Price shown securely at Stripe checkout</p>
+                    <p className="mt-5 flex items-baseline gap-2 text-ink">
+                      <span className="text-2xl font-extrabold">{plan.price}</span>
+                      <span className="text-xs text-muted">{plan.unit}</span>
+                    </p>
+                    <p className="mt-3 text-sm text-muted">{plan.detail}</p>
                     <button type="button" onClick={() => startCheckout(plan.key)} disabled={busy} className="mt-6 inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary-600 px-4 text-sm font-semibold text-white transition hover:bg-primary-700 disabled:opacity-50" data-testid={`billing-checkout-${plan.key}`}>
                       Continue to checkout <ArrowRight className="h-4 w-4" />
                     </button>
