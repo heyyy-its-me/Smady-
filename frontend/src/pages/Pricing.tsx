@@ -46,7 +46,7 @@ export default function Pricing() {
                 <li className="flex items-start gap-2.5"><Check className="mt-0.5 h-4 w-4 shrink-0 text-orange-400" />{plan.period}</li>
               </ul>
               <Link to={isAuthenticated ? "/billing" : `/signup?plan=${plan.id}`} data-testid={`pricing-buy-now-${plan.id}`} className={`mt-8 inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-5 text-sm font-semibold transition ${plan.recommended ? "bg-orange-500 text-white hover:bg-orange-400" : "border border-white/15 bg-white/[0.04] text-white hover:border-orange-400/40 hover:bg-orange-400/10"}`}>
-                Choose Plan <ArrowRight className="h-4 w-4" />
+                Buy Now <ArrowRight className="h-4 w-4" />
               </Link>
             </article>
           ))}
@@ -57,6 +57,7 @@ export default function Pricing() {
           <h2 className="mt-3 text-2xl font-bold tracking-tight sm:text-3xl">Start with One Month Free</h2>
           <p className="mx-auto mt-3 max-w-2xl text-sm leading-6 text-neutral-400 sm:text-base">Explore Smady's AI-powered sales capabilities with a one-month free trial before choosing a subscription plan.</p>
           <Link to={isAuthenticated ? "/billing" : "/signup?plan=monthly"} data-testid="pricing-monthly-cta" className="mt-6 inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-orange-500 px-6 text-sm font-semibold text-white transition hover:bg-orange-400">Start Your Free Trial <ArrowRight className="h-4 w-4" /></Link>
+        </section>
       <footer className="border-t border-white/[0.07] px-5 py-6 text-center text-xs text-neutral-500">© {new Date().getFullYear()} Smady · <Link to="/" className="transition hover:text-white">Back to home</Link></footer>
     </main>
   );
