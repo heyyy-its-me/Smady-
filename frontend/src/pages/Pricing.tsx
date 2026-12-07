@@ -56,8 +56,9 @@ export default function Pricing() {
           <span className="text-xs font-semibold uppercase tracking-[0.18em] text-orange-300">Try Smady at your own pace</span>
           <h2 className="mt-3 text-2xl font-bold tracking-tight sm:text-3xl">Start with One Month Free</h2>
           <p className="mx-auto mt-3 max-w-2xl text-sm leading-6 text-neutral-400 sm:text-base">Explore Smady's AI-powered sales capabilities with a one-month free trial before choosing a subscription plan.</p>
-          <Link to={isAuthenticated ? "/billing" : "/signup?plan=monthly"} data-testid="pricing-monthly-cta" className="mt-6 inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-orange-500 px-6 text-sm font-semibold text-white transition hover:bg-orange-400">Start Your Free Trial <ArrowRight className="h-4 w-4" /></Link>
+          <Link to={isAuthenticated ? "/billing" : "/signup"} data-testid="pricing-monthly-cta" className="mt-6 inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-orange-500 px-6 text-sm font-semibold text-white transition hover:bg-orange-400">Start Your Free Trial <ArrowRight className="h-4 w-4" /></Link>
         </section>
+      </section>
       <footer className="border-t border-white/[0.07] px-5 py-6 text-center text-xs text-neutral-500">© {new Date().getFullYear()} Smady · <Link to="/" className="transition hover:text-white">Back to home</Link></footer>
     </main>
   );
