@@ -62,5 +62,25 @@ async def init_db():
             'ADD COLUMN IF NOT EXISTS cancel_at_period_end BOOLEAN NOT NULL DEFAULT false, '
             'ADD COLUMN IF NOT EXISTS cancel_at TIMESTAMPTZ, '
             'ADD COLUMN IF NOT EXISTS canceled_at TIMESTAMPTZ, '
+            'ADD COLUMN IF NOT EXISTS trial_start TIMESTAMPTZ, '
+            'ADD COLUMN IF NOT EXISTS trial_end TIMESTAMPTZ, '
+            'ADD COLUMN IF NOT EXISTS current_period_start TIMESTAMPTZ, '
+            'ADD COLUMN IF NOT EXISTS subscription_start TIMESTAMPTZ, '
+            'ADD COLUMN IF NOT EXISTS ended_at TIMESTAMPTZ, '
+            'ADD COLUMN IF NOT EXISTS grace_period_ends_at TIMESTAMPTZ, '
+            'ADD COLUMN IF NOT EXISTS billing_interval VARCHAR, '
+            'ADD COLUMN IF NOT EXISTS billing_interval_count INTEGER, '
             'ADD COLUMN IF NOT EXISTS last_event_created BIGINT NOT NULL DEFAULT 0'
+        ))
+        await conn.execute(text(
+            f'ALTER TABLE "{DB_SCHEMA}".stripe_webhook_events '
+            'ADD COLUMN IF NOT EXISTS stripe_created BIGINT'
+        ))
+        await conn.execute(text(
+            f'ALTER TABLE "{DB_SCHEMA}".outreach_emails '
+            'ADD COLUMN IF NOT EXISTS source_event_key VARCHAR'
+        ))
+        await conn.execute(text(
+            f'CREATE UNIQUE INDEX IF NOT EXISTS uq_outreach_emails_source_event_key '
+            f'ON "{DB_SCHEMA}".outreach_emails(source_event_key) WHERE source_event_key IS NOT NULL'
         ))

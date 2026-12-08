@@ -11,6 +11,7 @@ import uuid
 
 from database import get_db
 from models import lead_results, run_status, lead_runs
+from usage import record_usage_event
 from auth import get_current_user, enforce_rate_limit, rate_limit_key
 from webhooks import trigger_webhook, is_webhook_configured, verify_callback_secret
 
@@ -269,6 +270,10 @@ async def generate_leads(body: LeadsGenerateRequest, user: dict = Depends(get_cu
             filters=body.model_dump(),
         )
     )
+    await record_usage_event(db, user_id=uuid.UUID(str(user["id"])),
+        customer_id=uuid.UUID(str(user["customer_id"])) if user.get("customer_id") else None,
+        activity_type="lead_generation_run", source_key=str(request_id), quantity=1,
+        details={"status": status})
     await db.commit()
 
     if configured:
@@ -328,6 +333,10 @@ async def leads_callback(body: LeadsCallbackRequest, x_callback_secret: Optional
             updated_at=_naive_now(),
         )
     )
+    await record_usage_event(db, user_id=uuid.UUID(str(row.user_id)),
+        customer_id=uuid.UUID(str(row.customer_id)) if row.customer_id else None,
+        activity_type="leads_generated", source_key=body.request_id,
+        quantity=len(flat_leads), details={"status": body.status})
     try:
         run_uuid = uuid.UUID(body.request_id)
         await db.execute(
@@ -394,6 +403,9 @@ async def upload_leads(body: UploadLeadsRequest, user: dict = Depends(get_curren
             updated_at=_naive_now(),
         )
     )
+    await record_usage_event(db, user_id=uuid.UUID(str(user["id"])),
+        customer_id=uuid.UUID(str(user["customer_id"])) if user.get("customer_id") else None,
+        activity_type="leads_imported", source_key=str(request_id), quantity=len(demo_leads))
     await db.commit()
     return [_normalize_lead(item, str(request_id), i) for i, item in enumerate(demo_leads)]
 

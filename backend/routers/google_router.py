@@ -92,7 +92,7 @@ def _encode_state(intent: str, nonce: str, user_id: str | None, return_to: str) 
         "type": "google_oauth_state",
         "nonce": nonce,
         "intent": intent,
-        "return_to": return_to if return_to in {"/login", "/signup"} else "/login",
+        "return_to": _safe_auth_return_to(return_to),
         "exp": datetime.now(timezone.utc) + timedelta(minutes=10),
     }
     if user_id:
@@ -123,12 +123,29 @@ def _decode_state(state: str | None, cookie_nonce: str | None) -> dict:
     return payload
 
 
+def _safe_auth_return_to(value: str | None) -> str:
+    if value in {"/login", "/signup"}:
+        return value
+    if isinstance(value, str):
+        from urllib.parse import parse_qs, urlsplit
+        parsed = urlsplit(value)
+        query = parse_qs(parsed.query, keep_blank_values=True)
+        if parsed.path in {"/login", "/signup"} and not parsed.scheme and not parsed.netloc and set(query) <= {"plan"}:
+            plans = query.get("plan", [])
+            if len(plans) == 1 and plans[0] in {"monthly", "six-month", "yearly"}:
+                return f"{parsed.path}?plan={plans[0]}"
+    return "/login"
+
+
 def _redirect(intent: str, return_to: str, reason: str | None = None) -> RedirectResponse:
+    safe_return_to = _safe_auth_return_to(return_to)
     if reason:
-        path = "/profile" if intent == "connect" else return_to
-        destination = f"{path}?google=error&reason={reason}"
+        path = "/profile" if intent == "connect" else safe_return_to
+        destination = f"{path}{'&' if '?' in path else '?'}google=error&reason={reason}"
     else:
-        destination = "/profile?google=connected" if intent == "connect" else "/dashboard?google=connected"
+        destination = "/profile?google=connected" if intent == "connect" else (
+            safe_return_to if "?plan=" in safe_return_to else "/dashboard?google=connected"
+        )
     response = RedirectResponse(destination, status_code=302)
     response.delete_cookie(
         GOOGLE_STATE_COOKIE,
@@ -158,8 +175,8 @@ async def google_start(
         raise HTTPException(status_code=400, detail="Invalid Google OAuth intent")
     if intent == "connect" and not user:
         raise HTTPException(status_code=401, detail="Sign in before connecting Google")
-    if intent == "connect" and user and not await customer_has_subscription_access(db, user.get("customer_id")):
-        raise HTTPException(status_code=402, detail="Choose or renew a company subscription before connecting Google")
+    if intent == "connect" and user and not await customer_has_subscription_access(db, user.get("id")):
+        raise HTTPException(status_code=402, detail="Choose or renew your individual subscription before connecting Google")
     client_id, _client_secret, redirect_uri, _cipher = _google_settings(require_encryption=intent == "connect")
     nonce = secrets.token_urlsafe(32)
     state = _encode_state(intent, nonce, user["id"] if intent == "connect" else None, return_to)
@@ -427,8 +444,8 @@ async def n8n_google_token(
     )).first()
     if not account_owner:
         raise HTTPException(status_code=404, detail="User was not found")
-    if not await customer_has_subscription_access(db, account_owner.customer_id):
-        raise HTTPException(status_code=402, detail="Company subscription is not active")
+    if not await customer_has_subscription_access(db, account_owner.id):
+        raise HTTPException(status_code=402, detail="Individual subscription is not active")
     _client_id, client_secret, redirect_uri, cipher = _google_settings(require_encryption=True)
     assert cipher is not None
     row = (await db.execute(

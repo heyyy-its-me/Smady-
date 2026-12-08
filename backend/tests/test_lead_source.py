@@ -3,6 +3,7 @@ import asyncio
 import os
 import sys
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 from pydantic import ValidationError
@@ -39,6 +40,11 @@ def test_selected_lead_source_reaches_webhook(monkeypatch, source):
 
     monkeypatch.setattr(leads_router, "is_webhook_configured", lambda _kind: True)
 
+    async def allow_test_request(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(leads_router, "enforce_rate_limit", allow_test_request)
+
     async def capture_webhook(kind, payload):
         captured["kind"] = kind
         captured["payload"] = payload
@@ -47,7 +53,7 @@ def test_selected_lead_source_reaches_webhook(monkeypatch, source):
     monkeypatch.setattr(leads_router, "trigger_webhook", capture_webhook)
     monkeypatch.setenv("PUBLIC_BACKEND_URL", "https://backend.example")
     request = leads_router.LeadsGenerateRequest(leadSource=source)
-    user = {"id": "user-1", "customer_id": "customer-1"}
+    user = {"id": str(UUID(int=1)), "customer_id": str(UUID(int=2))}
 
     asyncio.run(leads_router.generate_leads(request, user, FakeDatabase()))
 

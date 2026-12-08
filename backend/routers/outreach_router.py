@@ -2,8 +2,10 @@ from fastapi import APIRouter, Depends, HTTPException, Header
 from pydantic import BaseModel
 from typing import Optional, List
 from sqlalchemy import select, insert, update, func
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from datetime import datetime, timezone, date, timedelta
+import hashlib
 import uuid
 import logging
 import os
@@ -13,6 +15,7 @@ from models import outreach_campaigns, outreach_emails, lead_results
 from auth import get_current_user, enforce_rate_limit, rate_limit_key
 from webhooks import trigger_webhook, is_webhook_configured, verify_callback_secret
 from routers.leads_router import _normalize_lead
+from usage import record_usage_event
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/outreach", tags=["outreach"])
@@ -51,12 +54,25 @@ class EmailEvent(BaseModel):
     lead_id: Optional[str] = None
     email: str
     status: str
+    event_id: Optional[str] = None
 
 
 class CampaignCallbackRequest(BaseModel):
     request_id: str
     status: str
     emails: List[EmailEvent] = []
+
+
+async def _record_email_usage(db, campaign, event: EmailEvent) -> None:
+    status = event.status.strip().lower()
+    if status not in {"sent", "opened", "replied", "bounced"}:
+        return
+    recipient = event.lead_id or event.email.strip().lower()
+    recipient_key = hashlib.sha256(recipient.encode("utf-8")).hexdigest()
+    source = event.event_id or f"{campaign.request_id}:{status}:{recipient_key}"
+    await record_usage_event(db, user_id=campaign.user_id, customer_id=campaign.customer_id,
+        activity_type=f"outreach_email_{status}", source_key=source, quantity=1,
+        details={"campaign_id": str(campaign.id), "source": "outreach_callback"})
 
 
 def serialize_campaign(row):
@@ -111,6 +127,9 @@ async def create_campaign(body: CampaignCreateRequest, user: dict = Depends(get_
         ).returning(outreach_campaigns)
     )
     row = result.first()
+    await record_usage_event(db, user_id=uuid.UUID(str(user["id"])),
+        customer_id=uuid.UUID(str(user["customer_id"])), activity_type="outreach_campaign",
+        source_key=str(request_id), quantity=1, details={"status": status})
     await db.commit()
 
     if configured:
@@ -147,10 +166,17 @@ async def outreach_callback(body: CampaignCallbackRequest, x_callback_secret: Op
     now = datetime.now(timezone.utc)
     for item in body.emails:
         ts_field = {"sent": "sent_at", "opened": "opened_at", "replied": "replied_at", "bounced": "bounced_at"}.get(item.status)
-        values = {"campaign_id": campaign_row.id, "lead_id": item.lead_id, "email": item.email, "status": item.status}
+        recipient = item.lead_id or item.email.strip().lower()
+        event_key = item.event_id or f"{body.request_id}:{item.status.strip().lower()}:{hashlib.sha256(recipient.encode('utf-8')).hexdigest()}"
+        values = {"campaign_id": campaign_row.id, "lead_id": item.lead_id, "email": item.email, "status": item.status, "source_event_key": event_key}
         if ts_field:
             values[ts_field] = now
-        await db.execute(insert(outreach_emails).values(**values))
+        inserted = await db.execute(pg_insert(outreach_emails).values(**values).on_conflict_do_nothing(
+            index_elements=[outreach_emails.c.source_event_key],
+            index_where=outreach_emails.c.source_event_key.is_not(None),
+        ).returning(outreach_emails.c.id))
+        if inserted.scalar_one_or_none():
+            await _record_email_usage(db, campaign_row, item)
 
     update_values = {"status": body.status}
     if body.status == "Sent":
@@ -337,7 +363,31 @@ async def log_emails_sent(
             elif status == "bounced":
                 email_obj["bounced_at"] = datetime.now(timezone.utc)
             
-            await db.execute(insert(outreach_emails).values(**email_obj))
+            if email_campaign_id:
+                recipient = lead_id or email_addr.lower()
+                event_key = email_data.get("event_id") or f"{email_campaign_id}:{status}:{hashlib.sha256(recipient.encode('utf-8')).hexdigest()}"
+                email_obj["source_event_key"] = event_key
+            if email_campaign_id:
+                inserted = await db.execute(pg_insert(outreach_emails).values(**email_obj).on_conflict_do_nothing(
+                    index_elements=[outreach_emails.c.source_event_key],
+                    index_where=outreach_emails.c.source_event_key.is_not(None),
+                ).returning(outreach_emails.c.id))
+            else:
+                await db.execute(insert(outreach_emails).values(**email_obj))
+                inserted = None
+            if email_campaign_id:
+                try:
+                    campaign_uuid = uuid.UUID(str(email_campaign_id))
+                except ValueError:
+                    campaign_uuid = None
+                if campaign_uuid:
+                    campaign_result = await db.execute(select(outreach_campaigns).where(outreach_campaigns.c.id == campaign_uuid))
+                    campaign_row = campaign_result.first()
+                    if campaign_row and inserted and inserted.scalar_one_or_none():
+                        await _record_email_usage(db, campaign_row, EmailEvent(
+                            lead_id=lead_id or None, email=email_addr, status=status,
+                            event_id=email_data.get("event_id"),
+                        ))
             logged_count += 1
         except Exception as e:
             logger.error(f"Failed to log email at index {idx}: {str(e)}", exc_info=True)

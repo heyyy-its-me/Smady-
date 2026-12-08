@@ -7,7 +7,7 @@ import { Eye, EyeOff } from "lucide-react";
 import { toast } from "@/components/ui/sonner";
 import { AuthLayout } from "@/layouts/AuthLayout";
 import { useAuth } from "@/context/AuthContext";
-import { api } from "@/lib/api";
+import { useCheckoutHandoff } from "@/hooks/useCheckoutHandoff";
 
 const schema = z.object({
   fullName: z.string().min(2, "Enter your full name"),
@@ -34,8 +34,9 @@ function pwStrength(pw: string) {
 const STEPS = ["Your info", "Set password", "You're in"];
 
 export default function Signup() {
-  const { signup } = useAuth();
+  const { signup, isAuthenticated } = useAuth();
   const navigate = useNavigate();
+  const checkout = useCheckoutHandoff(isAuthenticated);
   const [terms, setTerms] = useState(false);
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -43,7 +44,10 @@ export default function Signup() {
     const params = new URLSearchParams(window.location.search);
     if (params.get("google") === "error") {
       toast.error("Google sign-in could not be completed. Please try again.");
-      window.history.replaceState({}, "", window.location.pathname);
+      const currentUrl = new URL(window.location.href);
+      currentUrl.searchParams.delete("google");
+      currentUrl.searchParams.delete("reason");
+      window.history.replaceState({}, "", `${currentUrl.pathname}${currentUrl.search}${currentUrl.hash}`);
     }
   }, []);
 
@@ -71,8 +75,6 @@ export default function Signup() {
       accountCreated = true;
       const selectedPlan = new URLSearchParams(window.location.search).get("plan");
       if (selectedPlan === "monthly" || selectedPlan === "six-month" || selectedPlan === "yearly") {
-        const { data: checkout } = await api.post<{ url: string }>("/billing/checkout", { plan_key: selectedPlan });
-        window.location.assign(checkout.url);
         return;
       }
       toast.success("Account created — welcome to Smady!");
@@ -108,6 +110,8 @@ export default function Signup() {
       <p className="mt-1.5 text-[14px]" style={{ color: "rgba(255,255,255,0.4)" }}>
         Your ICP engine starts in under 5 minutes.
       </p>
+      {checkout.isStarting && <p role="status" className="mt-4 rounded-xl border border-orange-400/20 bg-orange-400/[0.07] px-4 py-3 text-[13px] text-orange-200">Account ready. Connecting to Stripe Checkout…</p>}
+      {checkout.error && <div role="alert" className="mt-4 rounded-xl border border-red-400/25 bg-red-400/[0.07] px-4 py-3 text-[13px] text-red-200"><p>Your account is ready, but Stripe Checkout could not start. {checkout.error}</p><button type="button" onClick={checkout.retryCheckout} className="mt-3 rounded-full border border-red-300/30 px-4 py-2 text-xs font-semibold">Retry Checkout</button></div>}
 
       <form onSubmit={handleSubmit(onSubmit)} className="mt-6 space-y-3.5" data-testid="signup-form">
         <div>
@@ -186,7 +190,7 @@ export default function Signup() {
       </div>
       <div className="grid grid-cols-2 gap-3">
         {["Google","Microsoft"].map(p => (
-          <button key={p} type="button" onClick={() => p === "Google" && window.location.assign("/api/auth/google/start?intent=login&return_to=%2Fsignup")} className="h-10 rounded-xl text-[13px] font-medium" style={{ background: "rgba(255,255,255,0.05)", color: "rgba(255,255,255,0.5)", border: "1px solid rgba(255,255,255,0.08)" }} data-testid={`signup-${p.toLowerCase()}-button`}>
+          <button key={p} type="button" onClick={() => { if (p !== "Google") return; const returnTo = checkout.planId ? `/signup?plan=${checkout.planId}` : "/signup"; const params = new URLSearchParams({ intent: "login", return_to: returnTo }); window.location.assign(`/api/auth/google/start?${params.toString()}`); }} className="h-10 rounded-xl text-[13px] font-medium" style={{ background: "rgba(255,255,255,0.05)", color: "rgba(255,255,255,0.5)", border: "1px solid rgba(255,255,255,0.08)" }} data-testid={`signup-${p.toLowerCase()}-button`}>
             {p}
           </button>
         ))}
@@ -196,7 +200,7 @@ export default function Signup() {
       </p>
       <p className="mt-5 text-center text-[13px]" style={{ color: "rgba(255,255,255,0.35)" }}>
         Already have an account?{" "}
-        <Link to="/login" className="auth-link font-semibold" data-testid="signup-login-link">Log in</Link>
+        <Link to={checkout.planId ? `/login?plan=${checkout.planId}` : "/login"} className="auth-link font-semibold" data-testid="signup-login-link">Log in</Link>
       </p>
     </AuthLayout>
   );

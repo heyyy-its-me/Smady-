@@ -8,12 +8,12 @@ export function isCheckoutPlanId(value: string | null | undefined): value is Che
 }
 
 export async function createCheckoutUrl(planId: CheckoutPlanId): Promise<string> {
-  const { data } = await api.post<{ checkout_url?: unknown }>("/billing/checkout-session", { plan_id: planId });
-  if (typeof data?.checkout_url !== "string" || !data.checkout_url) {
+  const { data } = await api.post<{ url?: unknown }>("/billing/checkout", { plan_key: planId });
+  if (typeof data?.url !== "string" || !data.url) {
     throw new Error("The checkout service did not return a Checkout URL. Please try again.");
   }
 
-  const checkoutUrl = new URL(data.checkout_url);
+  const checkoutUrl = new URL(data.url);
   if (checkoutUrl.protocol !== "https:") {
     throw new Error("The checkout service returned an invalid secure URL. Please contact support.");
   }

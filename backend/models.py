@@ -1,5 +1,5 @@
 import uuid
-from sqlalchemy import Table, Column, String, Integer, Text, DateTime, Date, ForeignKey, Boolean, Numeric, BigInteger, ARRAY
+from sqlalchemy import Table, Column, String, Integer, Text, DateTime, Date, ForeignKey, Boolean, Numeric, BigInteger, ARRAY, CheckConstraint, UniqueConstraint, Index
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.sql import func
 from database import metadata, DB_SCHEMA
@@ -159,11 +159,19 @@ stripe_subscriptions = Table(
     Column("stripe_customer_id", String),
     Column("stripe_price_id", String),
     Column("plan_id", String),
+    Column("billing_interval", String),
+    Column("billing_interval_count", Integer),
     Column("status", String, nullable=False),
+    Column("trial_start", DateTime(timezone=True)),
+    Column("trial_end", DateTime(timezone=True)),
+    Column("current_period_start", DateTime(timezone=True)),
     Column("current_period_end", DateTime(timezone=True)),
+    Column("subscription_start", DateTime(timezone=True)),
     Column("cancel_at_period_end", Boolean, nullable=False, server_default="false"),
     Column("cancel_at", DateTime(timezone=True)),
     Column("canceled_at", DateTime(timezone=True)),
+    Column("ended_at", DateTime(timezone=True)),
+    Column("grace_period_ends_at", DateTime(timezone=True)),
     Column("last_event_created", BigInteger, nullable=False, server_default="0"),
     Column("created_at", DateTime(timezone=True), server_default=func.now()),
     Column("updated_at", DateTime(timezone=True), server_default=func.now(), onupdate=func.now()),
@@ -183,9 +191,42 @@ stripe_webhook_events = Table(
     "stripe_webhook_events", metadata,
     Column("event_id", String, primary_key=True),
     Column("event_type", String, nullable=False),
+    Column("stripe_created", BigInteger),
     Column("processed_at", DateTime(timezone=True), server_default=func.now()),
     schema=DB_SCHEMA,
 )
+
+stripe_checkout_sessions = Table(
+    "stripe_checkout_sessions", metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True, default=uuid.uuid4),
+    Column("user_id", UUID(as_uuid=True), ForeignKey("public.users.id"), nullable=False),
+    Column("plan_id", String, nullable=False),
+    Column("idempotency_key", String, nullable=False, unique=True),
+    Column("stripe_session_id", String, unique=True),
+    Column("stripe_session_url", Text),
+    Column("status", String, nullable=False, server_default="creating"),
+    Column("created_at", DateTime(timezone=True), server_default=func.now()),
+    Column("updated_at", DateTime(timezone=True), server_default=func.now(), onupdate=func.now()),
+    schema=DB_SCHEMA,
+)
+Index("uq_stripe_checkout_one_open_per_user", stripe_checkout_sessions.c.user_id, unique=True,
+      postgresql_where=stripe_checkout_sessions.c.status.in_(("creating", "open")))
+
+usage_events = Table(
+    "usage_events", metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True, default=uuid.uuid4),
+    Column("user_id", UUID(as_uuid=True), ForeignKey("public.users.id"), nullable=False),
+    Column("customer_id", UUID(as_uuid=True), ForeignKey("public.customers.id"), nullable=True),
+    Column("activity_type", String, nullable=False),
+    Column("quantity", Integer, nullable=False),
+    Column("source_key", String, nullable=False),
+    Column("occurred_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
+    Column("details", JSONB),
+    UniqueConstraint("activity_type", "source_key", name="uq_usage_events_activity_source"),
+    CheckConstraint("quantity >= 0", name="ck_usage_events_quantity_nonnegative"),
+    schema=DB_SCHEMA,
+)
+Index("ix_usage_events_user_occurred", usage_events.c.user_id, usage_events.c.occurred_at)
 
 # ── App-internal tables (own schema, e.g. "smady") — brand new / created by us.
 # Kept isolated from the real "public" schema table names (leads, meetings, proposals, etc.)
@@ -328,6 +369,7 @@ outreach_emails = Table(
     Column("campaign_id", UUID(as_uuid=True), ForeignKey(f"{DB_SCHEMA}.outreach_campaigns.id"), nullable=True),
     Column("lead_id", Text, nullable=True),
     Column("email", String),
+    Column("source_event_key", String, nullable=True),
     Column("status", String, server_default="queued"),
     Column("sent_at", DateTime(timezone=True), nullable=True),
     Column("opened_at", DateTime(timezone=True), nullable=True),

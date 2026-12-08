@@ -75,6 +75,7 @@ async def root():
 app.include_router(api_router)
 app.include_router(auth_router.router)
 app.include_router(billing_router.router)
+app.include_router(billing_router.stripe_compat_router)
 app.include_router(google_router.auth_router)
 app.include_router(google_router.integration_router)
 app.include_router(icp_router.router)

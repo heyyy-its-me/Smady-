@@ -104,7 +104,7 @@ export default function Billing() {
 
   return (
     <div className="space-y-6" data-testid="billing-page">
-      <PageHeader title="Company plan" subtitle="Manage the subscription and shared usage allowances for your company." />
+      <PageHeader title="My subscription" subtitle="Manage your individual subscription and personal usage history." />
 
       {loading ? (
         <div className="rounded-2xl border border-border bg-surface p-8 text-sm text-muted">Loading billing details…</div>
@@ -150,8 +150,8 @@ export default function Billing() {
           {canChoosePlan && (
             <section aria-labelledby="available-plans-title">
               <div className="mb-4">
-                <h2 id="available-plans-title" className="text-lg font-bold text-ink">Choose a company plan</h2>
-                <p className="mt-1 text-sm text-muted">Each displayed price is per user. Stripe confirms the configured price and billing terms before payment; the company workspace shares one subscription.</p>
+                <h2 id="available-plans-title" className="text-lg font-bold text-ink">Choose an individual plan</h2>
+                <p className="mt-1 text-sm text-muted">Each user has an independent subscription. Stripe confirms the configured price and billing terms before payment.</p>
               </div>
               <div className="grid gap-4 md:grid-cols-3">
                 {plans.map((plan) => (
