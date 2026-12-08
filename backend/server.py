@@ -5,6 +5,7 @@ from starlette.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 import os
 import logging
+import re
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -28,7 +29,25 @@ def allowed_origins() -> list[str]:
     return origins
 
 
+def vercel_preview_origin_pattern() -> str | None:
+    """Allow deployments from one explicitly configured Vercel project and team."""
+    project_slug = os.environ.get("VERCEL_PREVIEW_PROJECT_SLUG", "").strip().lower()
+    team_slug = os.environ.get("VERCEL_PREVIEW_TEAM_SLUG", "").strip().lower()
+    if not project_slug and not team_slug:
+        return None
+    slug_pattern = re.compile(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$")
+    if not project_slug or not team_slug or not slug_pattern.fullmatch(project_slug) or not slug_pattern.fullmatch(team_slug):
+        raise RuntimeError(
+            "VERCEL_PREVIEW_PROJECT_SLUG and VERCEL_PREVIEW_TEAM_SLUG must both be valid Vercel slugs"
+        )
+    return rf"^https://{re.escape(project_slug)}-[a-z0-9](?:[a-z0-9-]*[a-z0-9])?-{re.escape(team_slug)}\.vercel\.app$"
+
+
 TRUSTED_ORIGINS = set(allowed_origins())
+TRUSTED_VERCEL_PREVIEW_PATTERN = vercel_preview_origin_pattern()
+TRUSTED_VERCEL_PREVIEW_ORIGIN_RE = (
+    re.compile(TRUSTED_VERCEL_PREVIEW_PATTERN) if TRUSTED_VERCEL_PREVIEW_PATTERN else None
+)
 APP_ENV = os.environ.get("APP_ENV", "development").strip().lower()
 HSTS_ENABLED = os.environ.get("HSTS_ENABLED", "false").lower() == "true"
 
@@ -36,7 +55,6 @@ HSTS_ENABLED = os.environ.get("HSTS_ENABLED", "false").lower() == "true"
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     validate_security_configuration()
-    validate_subscription_cutover()
     if APP_ENV in {"production", "prod"} and not TRUSTED_ORIGINS:
         raise RuntimeError("CORS_ORIGINS must include the frontend origin in production")
     await init_db()
@@ -66,8 +84,6 @@ app.include_router(dashboard_router.router)
 app.include_router(meetings_router.router)
 app.include_router(proposals_router.router)
 app.include_router(history_router.router)
-app.include_router(billing_router.router)
-app.include_router(billing_router.webhook_router)
 
 
 @app.middleware("http")
@@ -76,7 +92,12 @@ async def security_headers_and_csrf(request: Request, call_next):
     origin = request.headers.get("origin")
     if unsafe_method:
         normalized_origin = origin.rstrip("/") if origin else None
-        if normalized_origin and normalized_origin not in TRUSTED_ORIGINS:
+        trusted_preview = bool(
+            normalized_origin
+            and TRUSTED_VERCEL_PREVIEW_ORIGIN_RE
+            and TRUSTED_VERCEL_PREVIEW_ORIGIN_RE.fullmatch(normalized_origin)
+        )
+        if normalized_origin and normalized_origin not in TRUSTED_ORIGINS and not trusted_preview:
             response = JSONResponse(status_code=403, content={"detail": "Untrusted request origin"})
             return _add_security_headers(request, response)
 
@@ -99,6 +120,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
     allow_origins=sorted(TRUSTED_ORIGINS),
+    allow_origin_regex=TRUSTED_VERCEL_PREVIEW_PATTERN,
     allow_methods=["*"],
     allow_headers=["*"],
 )
