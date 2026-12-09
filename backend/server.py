@@ -76,7 +76,6 @@ app.include_router(meetings_router.router)
 app.include_router(proposals_router.router)
 app.include_router(history_router.router)
 app.include_router(billing_router.router)
-app.include_router(billing_router.webhook_router)
 
 
 @app.middleware("http")
