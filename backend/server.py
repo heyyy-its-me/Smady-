@@ -43,7 +43,14 @@ def vercel_preview_origin_pattern() -> str | None:
     return rf"^https://{re.escape(project_slug)}-[a-z0-9](?:[a-z0-9-]*[a-z0-9])?-{re.escape(team_slug)}\.vercel\.app$"
 
 
-TRUSTED_ORIGINS = set(allowed_origins())
+# The browser uses these exact production hosts. Keep them explicit so a
+# same-origin Vercel rewrite to Render passes the CSRF and credentialed CORS
+# checks even when the Render CORS_ORIGINS setting contains only one host.
+PRODUCTION_FRONTEND_ORIGINS = frozenset({
+    "https://smadyai.com",
+    "https://smady-r350v06g7-smady.vercel.app",
+})
+TRUSTED_ORIGINS = set(allowed_origins()) | set(PRODUCTION_FRONTEND_ORIGINS)
 TRUSTED_VERCEL_PREVIEW_PATTERN = vercel_preview_origin_pattern()
 TRUSTED_VERCEL_PREVIEW_ORIGIN_RE = (
     re.compile(TRUSTED_VERCEL_PREVIEW_PATTERN) if TRUSTED_VERCEL_PREVIEW_PATTERN else None

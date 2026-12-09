@@ -304,6 +304,26 @@ def test_csrf_guard_rejects_untrusted_origin_and_adds_security_headers(monkeypat
     assert "default-src 'none'" in allowed.headers["Content-Security-Policy"]
 
 
+@pytest.mark.parametrize("origin", [
+    "https://smadyai.com",
+    "https://smady-r350v06g7-smady.vercel.app",
+])
+def test_production_frontend_origins_pass_csrf_origin_guard(origin):
+    assert origin in server.PRODUCTION_FRONTEND_ORIGINS
+    assert origin in server.TRUSTED_ORIGINS
+    cors = next(middleware for middleware in server.app.user_middleware
+                if middleware.cls.__name__ == "CORSMiddleware")
+    assert origin in cors.kwargs["allow_origins"]
+
+    async def ok(_request):
+        return Response(status_code=200)
+
+    response = asyncio.run(server.security_headers_and_csrf(
+        make_request(headers=[(b"origin", origin.encode("ascii"))]), ok
+    ))
+    assert response.status_code == 200
+
+
 def test_cors_rejects_wildcard_configuration(monkeypatch):
     monkeypatch.setenv("CORS_ORIGINS", "*")
     with pytest.raises(RuntimeError):
