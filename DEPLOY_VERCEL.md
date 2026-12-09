@@ -40,22 +40,15 @@ own GitHub account. Everything below starts from that GitHub repo.
    | `GOOGLE_REDIRECT_URI` | `https://YOUR-FRONTEND-DOMAIN/api/auth/google/callback` (must match the Google OAuth client exactly). |
    | `GOOGLE_TOKEN_ENCRYPTION_KEY` | A Fernet key generated with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`; keep it stable and secret. |
    | `PUBLIC_FRONTEND_URL` | The deployed frontend origin, e.g. `https://smady.vercel.app` (used in reset links). |
-   | `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` | Stripe API and webhook signing secrets; store only in the backend secret manager. |
-   | `STRIPE_PRICE_MONTHLY` / `STRIPE_PRICE_SIX_MONTH` / `STRIPE_PRICE_YEARLY` | Recurring Stripe Price IDs for the three company plans. |
-   | `STRIPE_PAYMENT_GRACE_DAYS` | Approved failed-payment grace period, 0–30 days; defaults to 0. |
-   | `BILLING_ENFORCEMENT_ENABLED` | Set to `true` only when existing customers are ready to subscribe and billing configuration is complete. |
    | `MAILJET_API_KEY` / `MAILJET_API_SECRET` | Mailjet API credentials for transactional password-reset emails; store as Render secrets and rotate the credentials previously pasted into chat. |
    | `MAILJET_FROM_EMAIL` | Sender address verified in your Mailjet account. |
    | `MAILJET_FROM_NAME` | Optional display name; defaults to `Smady`. |
    | `PUBLIC_BACKEND_URL` | Your Render service's public URL, e.g. `https://smady-backend.onrender.com` (needed so the backend can tell n8n where to call back) |
-   | `CORS_ORIGINS` | Exact production/custom frontend origins, comma-separated; never use `*`. |
-   | `VERCEL_PREVIEW_PROJECT_SLUG` / `VERCEL_PREVIEW_TEAM_SLUG` | Optional and intended for a staging backend only. Set both to the Vercel project and team slugs (for example, `smady` / `smady`) to allow that project's changing HTTPS Preview URLs without adding each deployment URL individually. |
+   | `CORS_ORIGINS` | Exact Vercel/custom frontend origins, comma-separated; never use `*`. |
    | `JWT_SECRET` | Generate a new independent random secret of at least 64 characters. Rotating this logs out existing sessions. |
 
 5. Deploy. Note the backend origin assigned by your hosting provider — you need it next.
 6. Sanity check: `curl https://YOUR-BACKEND-URL/api/auth/me` should return `401` (not a connection error) once it's live.
-
-Configure the Stripe webhook and subscription portal as described in [`BILLING_SETUP.md`](BILLING_SETUP.md).
 
 ## 2. Frontend → Vercel
 
@@ -65,14 +58,14 @@ Configure the Stripe webhook and subscription portal as described in [`BILLING_S
 
    | Variable | Value |
    |---|---|
-   | `BACKEND_API_URL` | Set separately by Vercel environment: Preview should use the staging backend; Production should use the production backend. Enter only the backend origin, with no trailing slash or `/api` suffix. |
+   | `BACKEND_API_URL` | Backend origin only, with no trailing slash and no `/api` suffix. |
    | `VITE_LEGAL_OPERATOR_NAME` | Your actual legal business/operator name (not a placeholder). |
    | `VITE_PRIVACY_CONTACT_EMAIL` | A monitored privacy/support email address that users and Google reviewers can contact. |
 
 4. Deploy. Record the frontend origin assigned by Vercel.
-5. On the backend host, make sure `CORS_ORIGINS` contains the exact Production frontend origin. For Preview login, set `VERCEL_PREVIEW_PROJECT_SLUG=smady` and `VERCEL_PREVIEW_TEAM_SLUG=smady` on the staging backend (matching this project's Preview hostname pattern), then redeploy that backend. Keep those Preview settings off the production backend unless Preview deployments are intentionally allowed to use production data.
+5. Go back to the backend host and update `CORS_ORIGINS` and `PUBLIC_BACKEND_URL` with the deployed origins, then redeploy the backend.
 
-The Vercel API function at `frontend/api/[...path].ts` proxies `/api/*` using `BACKEND_API_URL`; set that variable separately for Preview and Production, and redeploy Vercel after changing it. `frontend/vercel.json` keeps only the SPA fallback so Preview API calls do not fall through to a hard-coded production backend. The browser continues to call the same frontend origin so auth cookies remain first-party. For Preview login, configure both Vercel Preview slugs on the intended staging backend; do not add a broad `*.vercel.app` origin rule. The Google OAuth callback must use an exact authorized frontend origin. Configure the Google Cloud OAuth consent screen and callback as described in [`GOOGLE_N8N_SETUP.md`](GOOGLE_N8N_SETUP.md).
+`frontend/vercel.json` rewrites `/api/*` directly to the Render backend, before its SPA fallback. If you change the backend hostname, update that rewrite destination and redeploy. The browser continues to call the same frontend origin so auth cookies remain first-party. The Google OAuth callback must use the frontend origin so the browser's one-time OAuth state cookie is sent. Configure the Google Cloud OAuth consent screen and callback as described in [`GOOGLE_N8N_SETUP.md`](GOOGLE_N8N_SETUP.md).
 
 ## 3. Update your n8n workflows
 
