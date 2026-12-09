@@ -5,6 +5,7 @@ from starlette.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 import os
 import logging
+import re
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -30,6 +31,12 @@ def allowed_origins() -> list[str]:
 
 
 TRUSTED_ORIGINS = set(allowed_origins())
+# Vercel Preview URLs use <project>-<deployment>-<team>.vercel.app.
+# Limit Preview trust to this one project/team; production origins remain exact in CORS_ORIGINS.
+TRUSTED_VERCEL_PREVIEW_PATTERN = (
+    r"^https://smady-[a-z0-9](?:[a-z0-9-]*[a-z0-9])?-smady\.vercel\.app$"
+)
+TRUSTED_VERCEL_PREVIEW_ORIGIN_RE = re.compile(TRUSTED_VERCEL_PREVIEW_PATTERN)
 APP_ENV = os.environ.get("APP_ENV", "development").strip().lower()
 HSTS_ENABLED = os.environ.get("HSTS_ENABLED", "false").lower() == "true"
 
@@ -78,7 +85,11 @@ async def security_headers_and_csrf(request: Request, call_next):
     origin = request.headers.get("origin")
     if unsafe_method:
         normalized_origin = origin.rstrip("/") if origin else None
-        if normalized_origin and normalized_origin not in TRUSTED_ORIGINS:
+        trusted_preview = bool(
+            normalized_origin
+            and TRUSTED_VERCEL_PREVIEW_ORIGIN_RE.fullmatch(normalized_origin)
+        )
+        if normalized_origin and normalized_origin not in TRUSTED_ORIGINS and not trusted_preview:
             response = JSONResponse(status_code=403, content={"detail": "Untrusted request origin"})
             return _add_security_headers(request, response)
 
@@ -101,6 +112,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
     allow_origins=sorted(TRUSTED_ORIGINS),
+    allow_origin_regex=TRUSTED_VERCEL_PREVIEW_PATTERN,
     allow_methods=["*"],
     allow_headers=["*"],
 )
