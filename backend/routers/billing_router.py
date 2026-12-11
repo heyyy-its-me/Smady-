@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import os
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -14,10 +15,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth import customer_has_subscription_access, get_current_user, subscription_access_enabled
 from database import get_db
-from models import customer_subscriptions
+from models import customer_subscription_webhook_events, customer_subscriptions
 
 
 router = APIRouter(prefix="/api/billing", tags=["billing"])
+logger = logging.getLogger(__name__)
 
 PLAN_LABELS = {
     "monthly": "Monthly",
@@ -54,8 +56,25 @@ def _frontend_url() -> str:
     value = os.environ.get("PUBLIC_FRONTEND_URL", "").strip().rstrip("/")
     parsed = urlparse(value)
     if parsed.scheme not in {"http", "https"} or not parsed.netloc or parsed.path or parsed.query or parsed.fragment:
-        raise HTTPException(status_code=503, detail="The public frontend URL is not configured")
+        raise HTTPException(
+            status_code=503,
+            detail="PUBLIC_FRONTEND_URL must be configured as the frontend origin (scheme and host only)",
+        )
+    if os.environ.get("APP_ENV", "development").strip().lower() in {"prod", "production"} and parsed.scheme != "https":
+        raise HTTPException(status_code=503, detail="PUBLIC_FRONTEND_URL must use HTTPS in production")
     return value
+
+
+def _origin_matches_frontend(origin: str | None, frontend_url: str) -> bool:
+    if not origin:
+        return True
+    request_origin = urlparse(origin.strip())
+    frontend_origin = urlparse(frontend_url)
+    if request_origin.scheme not in {"http", "https"} or not request_origin.netloc:
+        return False
+    return (request_origin.scheme.lower(), request_origin.netloc.lower()) == (
+        frontend_origin.scheme.lower(), frontend_origin.netloc.lower()
+    )
 
 
 def _value(obj, key: str, default=None):
@@ -131,6 +150,7 @@ async def billing_status(user: dict = Depends(get_current_user), db: AsyncSessio
 @router.post("/checkout")
 async def create_checkout_session(
     body: CheckoutRequest,
+    request: Request,
     user: dict = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -140,6 +160,13 @@ async def create_checkout_session(
     api_key = _stripe_key()
     price_id = _stripe_price_id(body.plan_key)
     frontend_url = _frontend_url()
+    if os.environ.get("APP_ENV", "development").strip().lower() in {"prod", "production"} and not _origin_matches_frontend(
+        request.headers.get("origin"), frontend_url
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail=f"Start billing from the canonical SMADY site: {frontend_url}",
+        )
     row = await _subscription_row(db, user["customer_id"])
     if row and row.stripe_subscription_id and row.status not in REPLACEABLE_SUBSCRIPTION_STATUSES:
         raise HTTPException(status_code=409, detail="Manage the existing company subscription in the billing portal")
@@ -187,6 +214,7 @@ async def create_checkout_session(
             stripe.checkout.Session.create,
             mode="subscription",
             customer=stripe_customer_id,
+            client_reference_id=str(customer_uuid),
             line_items=[{"price": price_id, "quantity": 1}],
             success_url=f"{frontend_url}/billing?success=1&session_id={{CHECKOUT_SESSION_ID}}",
             cancel_url=f"{frontend_url}/billing?checkout=cancelled",
@@ -229,25 +257,48 @@ async def create_billing_portal(
     return {"url": session.url}
 
 
-async def _sync_subscription(db: AsyncSession, subscription) -> None:
+async def _sync_subscription(
+    db: AsyncSession,
+    subscription,
+    *,
+    event_created: int,
+    expected_customer_id: str | None = None,
+    expected_stripe_customer_id: str | None = None,
+) -> None:
     customer_id = _metadata_value(subscription, "customer_id")
     stripe_customer_id = _value(subscription, "customer")
     if stripe_customer_id and not isinstance(stripe_customer_id, str):
         stripe_customer_id = _value(stripe_customer_id, "id")
 
-    existing = None
+    metadata_uuid = None
     if customer_id:
         try:
-            existing = await _subscription_row(db, uuid.UUID(str(customer_id)))
+            metadata_uuid = uuid.UUID(str(customer_id))
         except ValueError:
-            existing = None
-    if not existing and stripe_customer_id:
+            raise RuntimeError("Stripe subscription has invalid workspace metadata")
+    if expected_customer_id and metadata_uuid and metadata_uuid != uuid.UUID(str(expected_customer_id)):
+        raise RuntimeError("Checkout Session and Stripe Subscription workspace metadata disagree")
+    if expected_customer_id and not metadata_uuid:
+        metadata_uuid = uuid.UUID(str(expected_customer_id))
+    if expected_stripe_customer_id and stripe_customer_id != expected_stripe_customer_id:
+        raise RuntimeError("Checkout Session and Stripe Subscription customers disagree")
+
+    workspace_row = await _subscription_row(db, metadata_uuid) if metadata_uuid else None
+    stripe_customer_row = None
+    if stripe_customer_id:
         result = await db.execute(
             select(customer_subscriptions).where(customer_subscriptions.c.stripe_customer_id == stripe_customer_id)
         )
-        existing = result.first()
+        stripe_customer_row = result.first()
+    if workspace_row and stripe_customer_row and workspace_row.customer_id != stripe_customer_row.customer_id:
+        raise RuntimeError("Stripe Customer is linked to a different workspace")
+    existing = workspace_row or stripe_customer_row
     if not existing:
-        return
+        raise RuntimeError("Stripe Subscription could not be associated with a workspace")
+    if expected_customer_id and str(existing.customer_id) != str(expected_customer_id):
+        raise RuntimeError("Stripe Subscription is associated with a different workspace")
+    if stripe_customer_id and existing.stripe_customer_id and existing.stripe_customer_id != stripe_customer_id:
+        raise RuntimeError("Stripe Customer does not match the workspace billing record")
 
     status = _value(subscription, "status", "incomplete")
 
@@ -283,21 +334,37 @@ async def _sync_subscription(db: AsyncSession, subscription) -> None:
         "grace_period_ends_at": grace_period_ends_at,
         "updated_at": datetime.now(timezone.utc),
     }
+    updates["last_stripe_event_created"] = event_created
     await db.execute(
         customer_subscriptions.update()
-        .where(customer_subscriptions.c.customer_id == existing.customer_id)
+        .where(
+            customer_subscriptions.c.customer_id == existing.customer_id,
+            customer_subscriptions.c.last_stripe_event_created <= event_created,
+        )
         .values(**updates)
     )
-    await db.commit()
 
 
-async def _fetch_and_sync_subscription(db: AsyncSession, subscription_id: str) -> None:
+async def _fetch_and_sync_subscription(
+    db: AsyncSession,
+    subscription_id: str,
+    *,
+    event_created: int,
+    expected_customer_id: str | None = None,
+    expected_stripe_customer_id: str | None = None,
+) -> None:
     subscription = await asyncio.to_thread(
         stripe.Subscription.retrieve,
         subscription_id,
         api_key=_stripe_key(),
     )
-    await _sync_subscription(db, subscription)
+    await _sync_subscription(
+        db,
+        subscription,
+        event_created=event_created,
+        expected_customer_id=expected_customer_id,
+        expected_stripe_customer_id=expected_stripe_customer_id,
+    )
 
 
 @router.post("/webhook")
@@ -318,15 +385,51 @@ async def stripe_webhook(
 
     event_type = _value(event, "type", "")
     event_object = _value(_value(event, "data", {}), "object", {})
+    event_id = _value(event, "id")
+    if not event_id:
+        raise HTTPException(status_code=400, detail="Invalid Stripe event")
+    supported_events = {
+        "checkout.session.completed",
+        "customer.subscription.created",
+        "customer.subscription.updated",
+        "customer.subscription.deleted",
+        "invoice.payment_failed",
+        "invoice.payment_succeeded",
+    }
+    if event_type not in supported_events:
+        return {"received": True}
+
+    event_created = int(_value(event, "created", 0) or 0)
     try:
+        inserted = await db.execute(
+            pg_insert(customer_subscription_webhook_events)
+            .values(event_id=event_id, event_type=event_type)
+            .on_conflict_do_nothing(index_elements=[customer_subscription_webhook_events.c.event_id])
+            .returning(customer_subscription_webhook_events.c.event_id)
+        )
+        if inserted.scalar_one_or_none() is None:
+            await db.rollback()
+            return {"received": True, "duplicate": True}
+
         if event_type in {"customer.subscription.created", "customer.subscription.updated", "customer.subscription.deleted"}:
-            await _sync_subscription(db, event_object)
+            await _sync_subscription(db, event_object, event_created=event_created)
         elif event_type == "checkout.session.completed":
             subscription_id = _value(event_object, "subscription")
             if isinstance(subscription_id, dict):
                 subscription_id = subscription_id.get("id")
-            if subscription_id:
-                await _fetch_and_sync_subscription(db, subscription_id)
+            session_customer_id = _value(event_object, "customer")
+            if isinstance(session_customer_id, dict):
+                session_customer_id = session_customer_id.get("id")
+            expected_customer_id = _metadata_value(event_object, "customer_id")
+            if not subscription_id or not expected_customer_id:
+                raise RuntimeError("Completed Checkout Session is missing subscription/workspace association")
+            await _fetch_and_sync_subscription(
+                db,
+                subscription_id,
+                event_created=event_created,
+                expected_customer_id=expected_customer_id,
+                expected_stripe_customer_id=session_customer_id,
+            )
         elif event_type in {"invoice.payment_failed", "invoice.payment_succeeded"}:
             subscription_id = _value(event_object, "subscription")
             if not subscription_id:
@@ -336,14 +439,17 @@ async def stripe_webhook(
             if isinstance(subscription_id, dict):
                 subscription_id = subscription_id.get("id")
             if subscription_id:
-                await _fetch_and_sync_subscription(db, subscription_id)
-    except HTTPException:
-        raise
-    except stripe.StripeError:
+                await _fetch_and_sync_subscription(db, subscription_id, event_created=event_created)
+        await db.commit()
+    except Exception as error:
         await db.rollback()
-        raise HTTPException(status_code=502, detail="Stripe subscription could not be synchronized")
-    except Exception:
-        await db.rollback()
-        raise HTTPException(status_code=500, detail="Subscription update could not be saved")
+        logger.error(
+            "Stripe webhook processing failed (event_id=%s, event_type=%s, error_type=%s)",
+            event_id,
+            event_type,
+            type(error).__name__,
+        )
+        status_code = 502 if isinstance(error, stripe.StripeError) else 500
+        raise HTTPException(status_code=status_code, detail="Stripe subscription update could not be processed") from error
 
     return {"received": True}

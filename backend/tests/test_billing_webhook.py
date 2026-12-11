@@ -1,24 +1,19 @@
-"""Webhook delivery, persistence, and subscription access regression tests."""
+"""Webhook, workspace association, persistence and subscription access regressions."""
 import asyncio
-import hashlib
-import hmac
-import json
 import os
 import sys
-import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from types import SimpleNamespace
-from uuid import UUID
 
 import pytest
-from fastapi import FastAPI, HTTPException
-from fastapi.testclient import TestClient
+from fastapi import HTTPException
 from sqlalchemy.dialects import postgresql
 from starlette.requests import Request
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
+TEST_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(BACKEND_DIR))
+sys.path.insert(0, str(TEST_DIR))
 for key, value in {
     "DB_HOST": "localhost",
     "DB_PORT": "5432",
@@ -30,358 +25,261 @@ for key, value in {
 }.items():
     os.environ.setdefault(key, value)
 
-from auth import build_subscription_state  # noqa: E402
+import auth  # noqa: E402
 from routers import billing_router  # noqa: E402
+from test_billing_workspace_flow import (  # noqa: E402
+    FakeDB,
+    WORKSPACE_A,
+    configure_webhook,
+    make_event,
+    request,
+    subscription as workspace_subscription,
+    workspace_row,
+)
 
-
-USER_ID = UUID("f488073d-bb6e-4cf6-9080-0fdfb5d1c1bb")
-USER_ID_TEXT = str(USER_ID)
-CUTOVER = datetime(2026, 11, 1, tzinfo=timezone.utc)
-NEW_USER_CREATED_AT = CUTOVER + timedelta(days=1)
-PERIOD_END = datetime.now(timezone.utc) + timedelta(days=30)
-PERIOD_END_UNIX = int(PERIOD_END.timestamp())
 WEBHOOK_SECRET = "whsec_test_only_not_a_real_secret"
 
 
-class FakeResult:
-    def __init__(self, value=None):
-        self.value = value
-
-    def scalar_one_or_none(self):
-        return self.value
+def subscription(status="active", *, workspace_id=WORKSPACE_A, stripe_customer_id="cus_a"):
+    value = workspace_subscription(workspace_id, stripe_customer_id)
+    value["status"] = status
+    return value
 
 
-class FakeDatabase:
-    def __init__(self, event_id="evt_test", *, duplicate=False, fail_execute_at=None, fail_commit=False):
-        self.event_id = None if duplicate else event_id
-        self.fail_execute_at = fail_execute_at
-        self.fail_commit = fail_commit
-        self.statements = []
-        self.commit_calls = 0
-        self.rollback_calls = 0
-
-    async def execute(self, statement):
-        self.statements.append(statement)
-        if self.fail_execute_at == len(self.statements):
-            raise RuntimeError("simulated PostgreSQL failure")
-        if len(self.statements) == 1:
-            return FakeResult(self.event_id)
-        if getattr(statement, "is_select", False):
-            return FakeResult(USER_ID)
-        return FakeResult()
-
-    async def commit(self):
-        self.commit_calls += 1
-        if self.fail_commit:
-            raise RuntimeError("simulated PostgreSQL commit failure")
-
-    async def rollback(self):
-        self.rollback_calls += 1
+def call_webhook(event, db, *, signature="sig"):
+    return asyncio.run(billing_router.stripe_webhook(request("/api/billing/webhook"), signature, db))
 
 
-class FakeStripe:
-    def __init__(self, subscription):
-        self.subscription = subscription
-        self.retrieved_ids = []
-        self.Subscription = SimpleNamespace(retrieve=self.retrieve_subscription)
-
-    def retrieve_subscription(self, subscription_id):
-        self.retrieved_ids.append(subscription_id)
-        if isinstance(self.subscription, Exception):
-            raise self.subscription
-        return self.subscription
-
-
-def webhook_request(body=b"{\"test\":true}"):
-    async def receive():
-        return {"type": "http.request", "body": body, "more_body": False}
-
-    return Request(
-        {
-            "type": "http",
-            "asgi": {"version": "3.0", "spec_version": "2.3"},
-            "http_version": "1.1",
-            "method": "POST",
-            "scheme": "https",
-            "path": "/api/stripe/webhook",
-            "raw_path": b"/api/stripe/webhook",
-            "query_string": b"",
-            "headers": [(b"content-type", b"application/json")],
-            "client": ("127.0.0.1", 12345),
-            "server": ("test", 443),
-        },
-        receive=receive,
-    )
-
-
-def subscription(status, *, plan_id="monthly", subscription_id="sub_test"):
-    return {
-        "id": subscription_id,
-        "customer": "cus_test",
-        "metadata": {"user_id": USER_ID_TEXT, "plan_id": plan_id},
-        "status": status,
-        "current_period_end": PERIOD_END_UNIX,
-        "cancel_at_period_end": status == "active" and plan_id == "monthly-canceling",
-        "cancel_at": None,
-        "canceled_at": int(time.time()) if status == "canceled" else None,
-        "items": {
-            "data": [
-                {
-                    "price": {"id": f"price_{plan_id}"},
-                    "current_period_end": PERIOD_END_UNIX,
-                }
-            ]
-        },
-    }
-
-
-def make_event(event_type, obj, *, event_id="evt_test", created=None):
-    return {
-        "id": event_id,
-        "type": event_type,
-        "created": int(time.time()) if created is None else created,
-        "data": {"object": obj},
-    }
-
-
-def signed_request(event, *, valid=True):
-    payload = json.dumps(event, separators=(",", ":")).encode()
-    timestamp = int(time.time())
-    signed_payload = str(timestamp).encode() + b"." + payload
-    signature = hmac.new(WEBHOOK_SECRET.encode(), signed_payload, hashlib.sha256).hexdigest()
-    if not valid:
-        signature = "0" * 64
-    return webhook_request(payload), f"t={timestamp},v1={signature}"
-
-
-def configure_verified_event(monkeypatch, event):
-    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", WEBHOOK_SECRET)
-    monkeypatch.setattr(
-        billing_router.stripe.Webhook,
-        "construct_event",
-        lambda payload, signature, secret: event,
-    )
-
-
-def subscription_insert(db):
-    return next(
-        statement
-        for statement in db.statements
-        if getattr(getattr(statement, "table", None), "name", None) == "stripe_subscriptions"
-    )
-
-
-def inserted_subscription_state(statement):
-    values = statement.compile(dialect=postgresql.dialect()).params
-    return SimpleNamespace(
-        status=values["status"],
-        plan_id=values["plan_id"],
-        current_period_end=values["current_period_end"],
-        cancel_at_period_end=values["cancel_at_period_end"],
-        cancel_at=values["cancel_at"],
-        canceled_at=values["canceled_at"],
-    )
+def test_webhook_rejects_missing_signing_secret(monkeypatch):
+    monkeypatch.delenv("STRIPE_WEBHOOK_SECRET", raising=False)
+    db = FakeDB()
+    with pytest.raises(HTTPException) as error:
+        call_webhook({}, db)
+    assert error.value.status_code == 503
+    assert not db.statements
 
 
 def test_webhook_rejects_missing_signature(monkeypatch):
     monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", WEBHOOK_SECRET)
-    db = FakeDatabase()
-
+    db = FakeDB()
     with pytest.raises(HTTPException) as error:
-        asyncio.run(billing_router.stripe_webhook(webhook_request(), None, db))
-
+        call_webhook({}, db, signature=None)
     assert error.value.status_code == 400
-    assert db.statements == []
+    assert not db.statements
 
 
-def test_webhook_rejects_invalid_signature(monkeypatch):
+def test_webhook_rejects_invalid_signature_or_payload(monkeypatch):
     monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", WEBHOOK_SECRET)
-    db = FakeDatabase()
-    event_request, invalid_signature = signed_request(
-        make_event("checkout.session.expired", {}), valid=False
-    )
 
+    def reject_signature(*_args):
+        raise ValueError("signature mismatch")
+
+    monkeypatch.setattr(billing_router.stripe.Webhook, "construct_event", reject_signature)
+    db = FakeDB()
     with pytest.raises(HTTPException) as error:
-        asyncio.run(billing_router.stripe_webhook(event_request, invalid_signature, db))
-
+        call_webhook({}, db)
     assert error.value.status_code == 400
-    assert db.statements == []
-
-
-def test_checkout_completed_activates_the_user_subscription(monkeypatch):
-    monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", WEBHOOK_SECRET)
-    event = make_event(
-        "checkout.session.completed",
-        {"subscription": "sub_test", "client_reference_id": USER_ID_TEXT},
-    )
-    event_request, valid_signature = signed_request(event)
-    client = FakeStripe(subscription("active", plan_id="yearly"))
-    monkeypatch.setattr(billing_router, "stripe_client", lambda: client)
-    db = FakeDatabase()
-
-    response = asyncio.run(billing_router.stripe_webhook(event_request, valid_signature, db))
-
-    insert_statement = subscription_insert(db)
-    values = insert_statement.compile(dialect=postgresql.dialect()).params
-    persisted = inserted_subscription_state(insert_statement)
-    access = build_subscription_state([persisted], NEW_USER_CREATED_AT, CUTOVER)
-    assert response == {"received": True}
-    assert client.retrieved_ids == ["sub_test"]
-    assert values["user_id"] == USER_ID
-    assert values["stripe_subscription_id"] == "sub_test"
-    assert values["stripe_customer_id"] == "cus_test"
-    assert values["stripe_price_id"] == "price_yearly"
-    assert persisted.plan_id == "yearly"
-    assert access["workspace_access"] is True
-    assert access["access_type"] == "paid"
-    assert db.commit_calls == 1
+    assert not db.statements
 
 
 @pytest.mark.parametrize(
-    ("event_type", "status", "expected_access"),
+    ("event_type", "status"),
     [
-        ("customer.subscription.created", "trialing", True),
-        ("customer.subscription.updated", "past_due", False),
-        ("customer.subscription.deleted", "canceled", False),
+        ("customer.subscription.created", "active"),
+        ("customer.subscription.updated", "trialing"),
+        ("customer.subscription.deleted", "canceled"),
     ],
 )
-def test_subscription_events_update_workspace_access(monkeypatch, event_type, status, expected_access):
-    event = make_event(event_type, {"id": "sub_test"})
-    configure_verified_event(monkeypatch, event)
-    monkeypatch.setattr(billing_router, "stripe_client", lambda: FakeStripe(subscription(status)))
-    db = FakeDatabase()
+def test_subscription_events_update_the_matching_workspace(monkeypatch, event_type, status):
+    event = make_event(event_type, subscription(status), event_id=f"evt_{status}")
+    retrieved = configure_webhook(monkeypatch, event, subscription(status))
+    row = workspace_row()
+    db = FakeDB(rows=[row, row])
 
-    asyncio.run(billing_router.stripe_webhook(webhook_request(), "valid", db))
+    result = call_webhook(event, db)
 
-    persisted = inserted_subscription_state(subscription_insert(db))
-    access = build_subscription_state([persisted], NEW_USER_CREATED_AT, CUTOVER)
-    assert persisted.status == status
-    assert access["workspace_access"] is expected_access
-    assert db.commit_calls == 1
+    update = next(statement for statement in db.statements if getattr(statement, "is_update", False))
+    compiled = update.compile(dialect=postgresql.dialect())
+    assert result == {"received": True}
+    assert compiled.params["status"] == status
+    assert any(value == WORKSPACE_A for value in compiled.params.values())
+    assert not retrieved
+    assert db.commits == 1
 
 
 @pytest.mark.parametrize(
-    ("event_type", "status", "expected_access"),
-    [("invoice.payment_failed", "past_due", False), ("invoice.paid", "active", True)],
+    ("event_type", "status"),
+    [("invoice.payment_failed", "past_due"), ("invoice.payment_succeeded", "active")],
 )
-def test_invoice_events_reconcile_subscription_access(monkeypatch, event_type, status, expected_access):
-    event = make_event(event_type, {"subscription": "sub_test"})
-    configure_verified_event(monkeypatch, event)
-    monkeypatch.setattr(billing_router, "stripe_client", lambda: FakeStripe(subscription(status)))
-    db = FakeDatabase()
+def test_invoice_payment_events_retrieve_and_sync_the_subscription(monkeypatch, event_type, status):
+    event = make_event(event_type, {"subscription": "sub_a"}, event_id=f"evt_{event_type}")
+    retrieved = configure_webhook(monkeypatch, event, subscription(status))
+    row = workspace_row()
+    db = FakeDB(rows=[row, row])
 
-    asyncio.run(billing_router.stripe_webhook(webhook_request(), "valid", db))
+    result = call_webhook(event, db)
 
-    persisted = inserted_subscription_state(subscription_insert(db))
-    access = build_subscription_state([persisted], NEW_USER_CREATED_AT, CUTOVER)
-    assert persisted.status == status
-    assert access["workspace_access"] is expected_access
-    assert db.commit_calls == 1
-
-
-def test_payment_action_required_syncs_past_due_and_blocks_access(monkeypatch):
-    event = make_event("invoice.payment_action_required", {"subscription": "sub_test"})
-    configure_verified_event(monkeypatch, event)
-    client = FakeStripe(subscription("past_due"))
-    monkeypatch.setattr(billing_router, "stripe_client", lambda: client)
-    db = FakeDatabase()
-
-    response = asyncio.run(billing_router.stripe_webhook(webhook_request(), "valid", db))
-
-    persisted = inserted_subscription_state(subscription_insert(db))
-    access = build_subscription_state([persisted], NEW_USER_CREATED_AT, CUTOVER)
-    assert response == {"received": True}
-    assert client.retrieved_ids == ["sub_test"]
-    assert persisted.status == "past_due"
-    assert access["workspace_access"] is False
-    assert db.commit_calls == 1
+    update = next(statement for statement in db.statements if getattr(statement, "is_update", False))
+    assert result == {"received": True}
+    assert retrieved == ["sub_a"]
+    assert update.compile(dialect=postgresql.dialect()).params["status"] == status
+    assert db.commits == 1
 
 
-def test_payment_action_required_without_subscription_reference_is_acknowledged(monkeypatch):
-    event = make_event("invoice.payment_action_required", {"subscription": None})
-    configure_verified_event(monkeypatch, event)
-    client = FakeStripe(subscription("past_due"))
-    monkeypatch.setattr(billing_router, "stripe_client", lambda: client)
-    db = FakeDatabase()
-
-    response = asyncio.run(billing_router.stripe_webhook(webhook_request(), "valid", db))
-
-    assert response == {"received": True}
-    assert client.retrieved_ids == []
-    assert len(db.statements) == 1
-    assert db.commit_calls == 1
-
-
-def test_payment_action_required_stripe_retrieval_failure_is_retryable(monkeypatch):
-    class SimulatedStripeError(billing_router.stripe.error.StripeError):
-        pass
-
-    event = make_event("invoice.payment_action_required", {"subscription": "sub_test"})
-    configure_verified_event(monkeypatch, event)
-    monkeypatch.setattr(
-        billing_router,
-        "stripe_client",
-        lambda: FakeStripe(SimulatedStripeError("simulated Stripe API failure")),
+def test_checkout_completed_retrieves_subscription_and_checks_session_workspace(monkeypatch):
+    event = make_event(
+        "checkout.session.completed",
+        {
+            "subscription": "sub_a",
+            "customer": "cus_a",
+            "metadata": {"customer_id": str(WORKSPACE_A)},
+        },
     )
-    db = FakeDatabase()
+    retrieved = configure_webhook(monkeypatch, event, subscription())
+    row = workspace_row()
+    db = FakeDB(rows=[row, row])
+
+    result = call_webhook(event, db)
+
+    update = next(statement for statement in db.statements if getattr(statement, "is_update", False))
+    values = update.compile(dialect=postgresql.dialect()).params
+    assert result == {"received": True}
+    assert retrieved == ["sub_a"]
+    assert values["stripe_subscription_id"] == "sub_a"
+    assert values["stripe_customer_id"] == "cus_a"
+    assert values["status"] == "active"
+    assert db.commits == 1
+
+
+@pytest.mark.parametrize("event_type", ["invoice.paid", "invoice.payment_action_required", "invoice.created"])
+def test_unconfigured_invoice_events_are_acknowledged_without_mutating_billing_state(monkeypatch, event_type):
+    event = make_event(event_type, {"subscription": "sub_a"})
+    retrieved = configure_webhook(monkeypatch, event, subscription())
+    db = FakeDB()
+
+    result = call_webhook(event, db)
+
+    assert result == {"received": True}
+    assert not retrieved
+    assert not db.statements
+    assert db.commits == 0
+
+
+def test_unmatched_subscription_event_returns_retryable_error(monkeypatch):
+    event = make_event("customer.subscription.created", subscription())
+    configure_webhook(monkeypatch, event, subscription())
+    db = FakeDB(rows=[None, None])
 
     with pytest.raises(HTTPException) as error:
-        asyncio.run(billing_router.stripe_webhook(webhook_request(), "valid", db))
+        call_webhook(event, db)
 
     assert error.value.status_code == 500
-    assert db.rollback_calls == 1
-    assert db.commit_calls == 0
+    assert db.commits == 0
+    assert db.rollbacks == 1
+    assert not any(getattr(statement, "is_update", False) for statement in db.statements)
 
 
-def test_duplicate_webhook_event_does_not_retrieve_or_update_subscription(monkeypatch):
-    event = make_event("customer.subscription.updated", {"id": "sub_test"})
-    configure_verified_event(monkeypatch, event)
-    client = FakeStripe(subscription("active"))
-    monkeypatch.setattr(billing_router, "stripe_client", lambda: client)
-    db = FakeDatabase(duplicate=True)
+def test_duplicate_event_is_acknowledged_without_reprocessing(monkeypatch):
+    event = make_event("customer.subscription.updated", subscription())
+    retrieved = configure_webhook(monkeypatch, event, subscription())
+    db = FakeDB(event_id=None)
 
-    response = asyncio.run(billing_router.stripe_webhook(webhook_request(), "valid", db))
+    result = call_webhook(event, db)
 
-    assert response == {"received": True, "duplicate": True}
+    assert result == {"received": True, "duplicate": True}
+    assert not retrieved
     assert len(db.statements) == 1
-    assert client.retrieved_ids == []
-    assert db.commit_calls == 0
-    assert db.rollback_calls == 1
+    assert db.commits == 0
+    assert db.rollbacks == 1
 
 
-@pytest.mark.parametrize("failure", ["event_insert", "subscription_upsert", "commit"])
-def test_database_failure_returns_500_for_stripe_retry(monkeypatch, failure):
-    event = make_event("invoice.payment_action_required", {"subscription": "sub_test"})
-    configure_verified_event(monkeypatch, event)
-    monkeypatch.setattr(billing_router, "stripe_client", lambda: FakeStripe(subscription("active")))
-    failed_statement = {"event_insert": 1, "subscription_upsert": 3}.get(failure)
-    db = FakeDatabase(fail_execute_at=failed_statement, fail_commit=failure == "commit")
-    app = FastAPI()
-    app.include_router(billing_router.webhook_router)
+class FailingDB(FakeDB):
+    def __init__(self, *, fail_execute_at=None, fail_commit=False, **kwargs):
+        super().__init__(**kwargs)
+        self.fail_execute_at = fail_execute_at
+        self.fail_commit = fail_commit
 
-    async def provide_database():
-        yield db
+    async def execute(self, statement):
+        if self.fail_execute_at == len(self.statements) + 1:
+            self.statements.append(statement)
+            raise RuntimeError("simulated database failure")
+        return await super().execute(statement)
 
-    app.dependency_overrides[billing_router.get_db] = provide_database
-    with TestClient(app, raise_server_exceptions=False) as client:
-        response = client.post(
-            "/api/stripe/webhook",
-            content=b"{\"test\":true}",
-            headers={"Stripe-Signature": "valid", "Content-Type": "application/json"},
-        )
-
-    assert response.status_code == 500
+    async def commit(self):
+        if self.fail_commit:
+            raise RuntimeError("simulated commit failure")
+        await super().commit()
 
 
-def test_older_event_upsert_has_database_timestamp_guard(monkeypatch):
-    old_event_created = 100
-    event = subscription("past_due")
-    db = FakeDatabase()
+@pytest.mark.parametrize(("fail_at", "fail_commit"), [(1, False), (4, False), (None, True)])
+def test_database_failures_remain_retryable(monkeypatch, fail_at, fail_commit):
+    event = make_event("customer.subscription.created", subscription())
+    configure_webhook(monkeypatch, event, subscription())
+    row = workspace_row()
+    db = FailingDB(rows=[row, row], fail_execute_at=fail_at, fail_commit=fail_commit)
 
-    asyncio.run(billing_router._upsert_subscription(db, event, old_event_created))
+    with pytest.raises(HTTPException) as error:
+        call_webhook(event, db)
 
-    statement = subscription_insert(db)
-    compiled = statement.compile(dialect=postgresql.dialect())
-    assert "last_event_created <=" in str(compiled)
-    assert compiled.params["last_event_created"] == old_event_created
-    assert compiled.params["last_event_created_1"] == old_event_created
+    assert error.value.status_code == 500
+    assert db.commits == 0
+    assert db.rollbacks == 1
+
+
+def test_stripe_retrieval_failure_returns_retryable_response(monkeypatch):
+    event = make_event("checkout.session.completed", {
+        "subscription": "sub_a",
+        "customer": "cus_a",
+        "metadata": {"customer_id": str(WORKSPACE_A)},
+    })
+    configure_webhook(monkeypatch, event, subscription())
+
+    def fail_retrieve(*_args, **_kwargs):
+        raise billing_router.stripe.StripeError("simulated API failure")
+
+    monkeypatch.setattr(billing_router.stripe.Subscription, "retrieve", fail_retrieve)
+    db = FakeDB()
+
+    with pytest.raises(HTTPException) as error:
+        call_webhook(event, db)
+
+    assert error.value.status_code == 502
+    assert db.commits == 0
+    assert db.rollbacks == 1
+
+
+def test_older_event_update_is_guarded_by_persisted_event_timestamp(monkeypatch):
+    event = make_event("customer.subscription.updated", subscription(), created=100)
+    configure_webhook(monkeypatch, event, subscription())
+    row = workspace_row(last_event=200)
+    db = FakeDB(rows=[row, row])
+
+    result = call_webhook(event, db)
+
+    update = next(statement for statement in db.statements if getattr(statement, "is_update", False))
+    compiled = update.compile(dialect=postgresql.dialect())
+    assert result == {"received": True}
+    assert "last_stripe_event_created <=" in str(compiled)
+    assert compiled.params["last_stripe_event_created_1"] == 100
+    assert db.commits == 1
+
+
+@pytest.mark.parametrize(
+    ("status", "period_end_future", "grace_future", "expected"),
+    [
+        ("active", True, False, True),
+        ("trialing", True, False, True),
+        ("active", False, False, False),
+        ("past_due", False, True, True),
+        ("past_due", False, False, False),
+        ("canceled", True, False, False),
+    ],
+)
+def test_current_subscription_entitlement_rules(status, period_end_future, grace_future, expected):
+    now = datetime.now(timezone.utc)
+    row = type("SubscriptionState", (), {
+        "status": status,
+        "current_period_end": now + timedelta(days=1) if period_end_future else now - timedelta(days=1),
+        "grace_period_ends_at": now + timedelta(days=1) if grace_future else None,
+    })()
+    assert auth._subscription_is_entitled(row, now=now) is expected

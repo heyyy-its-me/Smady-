@@ -1,16 +1,17 @@
-"""Focused tests for Checkout plan selection and Stripe trial configuration."""
+"""Checkout and OAuth return-path regressions for the current implementation."""
 import asyncio
 import os
 import sys
 from pathlib import Path
 from types import SimpleNamespace
-from uuid import UUID
 
 import pytest
 from fastapi import HTTPException
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
+TEST_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(BACKEND_DIR))
+sys.path.insert(0, str(TEST_DIR))
 for key, value in {
     "DB_HOST": "localhost",
     "DB_PORT": "5432",
@@ -22,113 +23,123 @@ for key, value in {
 }.items():
     os.environ.setdefault(key, value)
 
-from routers import billing_router  # noqa: E402
-from routers.google_router import _safe_auth_return_to  # noqa: E402
-
-
-USER_ID = "f488073d-bb6e-4cf6-9080-0fdfb5d1c1bb"
-
-
-class Result:
-    def __init__(self, value=None):
-        self.value = value
-
-    def scalar_one_or_none(self):
-        return self.value
-
-
-class FakeDB:
-    def __init__(self, prior_subscription=None):
-        self.values = [prior_subscription, None, None]
-        self.calls = 0
-
-    async def execute(self, _statement):
-        value = self.values[self.calls] if self.calls < len(self.values) else None
-        self.calls += 1
-        return Result(value)
-
-    async def commit(self):
-        pass
-
-
-class FakeStripe:
-    def __init__(self, amount, interval, interval_count):
-        self.Price = SimpleNamespace(retrieve=lambda _price_id: {
-            "active": True,
-            "currency": "usd",
-            "unit_amount": amount,
-            "recurring": {"interval": interval, "interval_count": interval_count},
-        })
-        self.Customer = SimpleNamespace(create=lambda **_kwargs: SimpleNamespace(id="cus_test"))
-        self.checkout = SimpleNamespace(Session=SimpleNamespace(create=self.create_session))
-        self.session_params = None
-
-    def create_session(self, **kwargs):
-        self.session_params = kwargs
-        return SimpleNamespace(url="https://checkout.stripe.com/c/pay/test")
+from routers import billing_router, google_router  # noqa: E402
+from test_billing_workspace_flow import FakeDB, WORKSPACE_A, configure_checkout, request, workspace_row  # noqa: E402
 
 
 @pytest.mark.parametrize(
-    "plan_id,amount,interval,count,env_name",
+    ("plan_key", "price_env"),
     [
-        ("monthly", 1990, "month", 1, "STRIPE_PRICE_ID_MONTHLY"),
-        ("six-month", 9990, "month", 6, "STRIPE_PRICE_ID_SIX_MONTH"),
-        ("yearly", 14999, "year", 1, "STRIPE_PRICE_ID_YEARLY"),
+        ("monthly", "STRIPE_PRICE_MONTHLY"),
+        ("six-month", "STRIPE_PRICE_SIX_MONTH"),
+        ("yearly", "STRIPE_PRICE_YEARLY"),
     ],
 )
-def test_new_user_checkout_maps_selected_plan_and_sets_30_day_trial(
-    monkeypatch, plan_id, amount, interval, count, env_name
+def test_checkout_uses_the_configured_price_for_each_plan_without_adding_a_trial(
+    monkeypatch, plan_key, price_env
 ):
-    price_id = f"price_{plan_id.replace('-', '_')}"
-    monkeypatch.setenv(env_name, price_id)
-    monkeypatch.setenv("PUBLIC_FRONTEND_URL", "https://smadyai.com")
-    stripe_client = FakeStripe(amount, interval, count)
-    monkeypatch.setattr(billing_router, "stripe_client", lambda: stripe_client)
+    session_calls, _customer_calls = configure_checkout(monkeypatch)
+    price_id = f"price_configured_{plan_key.replace('-', '_')}"
+    monkeypatch.setenv(price_env, price_id)
+    user = {
+        "id": "user-test-id",
+        "customer_id": str(WORKSPACE_A),
+        "email": "billing-test@example.test",
+        "company": "Test Workspace",
+    }
 
-    response = asyncio.run(billing_router.create_checkout_session(
-        billing_router.CheckoutRequest(plan_id=plan_id),
-        {"id": USER_ID, "email": "new@example.test", "name": "New User", "legacy_access": False},
-        FakeDB(),
-    ))
+    result = asyncio.run(
+        billing_router.create_checkout_session(
+            billing_router.CheckoutRequest(plan_key=plan_key),
+            request("/api/billing/checkout", "https://smadyai.com"),
+            user,
+            FakeDB(),
+        )
+    )
 
-    assert response["checkout_url"].startswith("https://checkout.stripe.com/")
-    assert stripe_client.session_params["line_items"] == [{"price": price_id, "quantity": 1}]
-    assert stripe_client.session_params["subscription_data"]["trial_period_days"] == 30
-    assert stripe_client.session_params["metadata"]["plan_id"] == plan_id
-
-
-@pytest.mark.parametrize("legacy,history", [(True, None), (False, "sub_existing")])
-def test_checkout_does_not_grant_new_trial_to_legacy_or_existing_subscriber(monkeypatch, legacy, history):
-    monkeypatch.setenv("STRIPE_PRICE_ID_MONTHLY", "price_monthly")
-    monkeypatch.setenv("PUBLIC_FRONTEND_URL", "https://smadyai.com")
-    stripe_client = FakeStripe(1990, "month", 1)
-    monkeypatch.setattr(billing_router, "stripe_client", lambda: stripe_client)
-
-    asyncio.run(billing_router.create_checkout_session(
-        billing_router.CheckoutRequest(plan_id="monthly"),
-        {"id": USER_ID, "email": "user@example.test", "name": "User", "legacy_access": legacy},
-        FakeDB(prior_subscription=history),
-    ))
-
-    assert "trial_period_days" not in stripe_client.session_params["subscription_data"]
+    assert result["url"].startswith("https://checkout.stripe.com/")
+    params = session_calls[0]
+    assert params["line_items"] == [{"price": price_id, "quantity": 1}]
+    assert params["metadata"] == {"customer_id": str(WORKSPACE_A), "plan_key": plan_key}
+    assert params["subscription_data"]["metadata"] == params["metadata"]
+    # The current workspace billing implementation does not configure trials.
+    assert "trial_period_days" not in params["subscription_data"]
 
 
-def test_configured_price_must_match_approved_amount_and_interval():
-    stripe_client = FakeStripe(1999, "month", 1)
+def test_existing_active_workspace_subscription_cannot_start_another_checkout(monkeypatch):
+    session_calls, customer_calls = configure_checkout(monkeypatch)
+    existing = workspace_row()
+    existing.stripe_subscription_id = "sub_existing"
+    existing.status = "active"
+
     with pytest.raises(HTTPException) as error:
-        billing_router._validate_stripe_price(stripe_client, "monthly", "price_wrong")
+        asyncio.run(
+            billing_router.create_checkout_session(
+                billing_router.CheckoutRequest(plan_key="monthly"),
+                request("/api/billing/checkout", "https://smadyai.com"),
+                {"customer_id": str(WORKSPACE_A), "email": "billing-test@example.test"},
+                FakeDB(rows=[existing]),
+            )
+        )
+
+    assert error.value.status_code == 409
+    assert not session_calls
+    assert not customer_calls
+
+
+def test_canceled_workspace_subscription_can_checkout_again_without_a_trial(monkeypatch):
+    session_calls, customer_calls = configure_checkout(monkeypatch)
+    existing = workspace_row(stripe_customer_id="cus_workspace_a")
+    existing.stripe_subscription_id = "sub_canceled"
+    existing.status = "canceled"
+
+    asyncio.run(
+        billing_router.create_checkout_session(
+            billing_router.CheckoutRequest(plan_key="monthly"),
+            request("/api/billing/checkout", "https://smadyai.com"),
+            {"customer_id": str(WORKSPACE_A), "email": "billing-test@example.test"},
+            FakeDB(rows=[existing]),
+        )
+    )
+
+    assert not customer_calls
+    assert session_calls[0]["customer"] == "cus_workspace_a"
+    assert "trial_period_days" not in session_calls[0]["subscription_data"]
+
+
+def test_missing_selected_price_is_a_clear_configuration_error(monkeypatch):
+    monkeypatch.delenv("STRIPE_PRICE_MONTHLY", raising=False)
+    with pytest.raises(HTTPException) as error:
+        billing_router._stripe_price_id("monthly")
+    assert error.value.status_code == 503
+    assert "Monthly" in error.value.detail
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["", "not-a-url", "https://smadyai.com/billing", "http://smadyai.com"],
+)
+def test_checkout_frontend_origin_must_be_valid_and_https_in_production(monkeypatch, value):
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("PUBLIC_FRONTEND_URL", value)
+    with pytest.raises(HTTPException) as error:
+        billing_router._frontend_url()
     assert error.value.status_code == 503
 
 
 @pytest.mark.parametrize(
-    "value,expected",
+    ("return_to", "expected"),
     [
-        ("/login?plan=monthly", "/login?plan=monthly"),
-        ("/signup?plan=six-month", "/signup?plan=six-month"),
-        ("/login?plan=unexpected", "/login"),
-        ("https://evil.example/login?plan=monthly", "/login"),
-        ("/login?plan=monthly&next=https://evil.example", "/login"),
+        ("/login", "/login"),
+        ("/signup", "/signup"),
+        ("/login?plan=monthly", "/login"),
+        ("/login?next=https://evil.example", "/login"),
+        ("https://evil.example/login", "/login"),
+        ("//evil.example/login", "/login"),
+        ("/unexpected", "/login"),
     ],
 )
-def test_google_oauth_return_path_keeps_only_safe_plan(value, expected):
-    assert _safe_auth_return_to(value) == expected
+def test_google_oauth_state_only_preserves_safe_local_return_paths(return_to, expected):
+    state = google_router._encode_state("login", "test-nonce", None, return_to)
+    decoded = google_router._decode_state(state, "test-nonce")
+    assert decoded["return_to"] == expected

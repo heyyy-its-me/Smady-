@@ -187,6 +187,14 @@ stripe_webhook_events = Table(
     schema=DB_SCHEMA,
 )
 
+customer_subscription_webhook_events = Table(
+    "customer_subscription_webhook_events", metadata,
+    Column("event_id", String, primary_key=True),
+    Column("event_type", String, nullable=False),
+    Column("processed_at", DateTime(timezone=True), server_default=func.now()),
+    schema=DB_SCHEMA,
+)
+
 # ── App-internal tables (own schema, e.g. "smady") — brand new / created by us.
 # Kept isolated from the real "public" schema table names (leads, meetings, proposals, etc.)
 # to avoid any collision with the live n8n-managed data.
@@ -238,6 +246,7 @@ customer_subscriptions = Table(
     Column("current_period_end", DateTime(timezone=True), nullable=True),
     Column("cancel_at_period_end", Boolean, nullable=False, server_default="false"),
     Column("grace_period_ends_at", DateTime(timezone=True), nullable=True),
+    Column("last_stripe_event_created", BigInteger, nullable=False, server_default="0"),
     # Plan allowances are intentionally unset until product limits are finalized.
     Column("usage_limits", JSONB, nullable=True),
     Column("created_at", DateTime(timezone=True), server_default=func.now()),

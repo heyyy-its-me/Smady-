@@ -64,3 +64,7 @@ async def init_db():
             'ADD COLUMN IF NOT EXISTS canceled_at TIMESTAMPTZ, '
             'ADD COLUMN IF NOT EXISTS last_event_created BIGINT NOT NULL DEFAULT 0'
         ))
+        await conn.execute(text(
+            f'ALTER TABLE "{DB_SCHEMA}".customer_subscriptions '
+            'ADD COLUMN IF NOT EXISTS last_stripe_event_created BIGINT NOT NULL DEFAULT 0'
+        ))

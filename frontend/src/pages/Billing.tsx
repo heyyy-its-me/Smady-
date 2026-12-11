@@ -33,9 +33,11 @@ export default function Billing() {
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [checkoutSucceeded, setCheckoutSucceeded] = useState(false);
+  const [checkoutWaitExpired, setCheckoutWaitExpired] = useState(false);
   const hasManageableSubscription = !!status?.can_manage;
-  const canChoosePlan = !status?.has_subscription || replaceableStatuses.has(status.status);
   const subscriptionConfirmed = status?.status === "active" || status?.status === "trialing";
+  const checkoutPending = (checkoutSucceeded || checkoutWaitExpired) && !subscriptionConfirmed;
+  const canChoosePlan = !checkoutPending && (!status?.has_subscription || replaceableStatuses.has(status.status));
   const formattedPeriodEnd = useMemo(() => {
     if (!status?.current_period_end) return null;
     return new Date(status.current_period_end).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
@@ -50,6 +52,7 @@ export default function Billing() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     setCheckoutSucceeded(params.get("success") === "1");
+    setCheckoutWaitExpired(false);
     if (params.get("checkout") === "cancelled") toast.info("Checkout was canceled. You can choose a plan when you're ready.");
     refreshStatus()
       .catch((error) => toast.error(formatApiError(error)))
@@ -64,7 +67,10 @@ export default function Billing() {
     const interval = window.setInterval(() => {
       refreshStatus().catch(() => undefined);
     }, 3000);
-    const timeout = window.setTimeout(() => setCheckoutSucceeded(false), 45000);
+    const timeout = window.setTimeout(() => {
+      setCheckoutSucceeded(false);
+      setCheckoutWaitExpired(true);
+    }, 45000);
     return () => {
       window.clearInterval(interval);
       window.clearTimeout(timeout);
@@ -90,6 +96,21 @@ export default function Billing() {
     }
   };
 
+  const checkSubscriptionAgain = async () => {
+    try {
+      const updated = await refreshStatus();
+      if (updated.status === "active" || updated.status === "trialing") {
+        setCheckoutWaitExpired(false);
+        toast.success("Company subscription is active");
+        navigate("/dashboard", { replace: true });
+      } else {
+        toast.info("Stripe has not confirmed the subscription yet. Please check again shortly.");
+      }
+    } catch (error) {
+      toast.error(formatApiError(error));
+    }
+  };
+
   const openPortal = async () => {
     setBusy(true);
     try {
@@ -110,14 +131,20 @@ export default function Billing() {
         <div className="rounded-2xl border border-border bg-surface p-8 text-sm text-muted">Loading billing details…</div>
       ) : (
         <>
-          {status?.enforcement_enabled && !status.has_access && (
+          {status?.enforcement_enabled && !status.has_access && !checkoutPending && (
             <div className="rounded-2xl border border-amber-300/40 bg-amber-50 p-5 text-sm text-amber-950" role="status">
               Your company needs an active subscription to use Smady. Choose a plan below or update the payment method in Stripe.
             </div>
           )}
           {checkoutSucceeded && !subscriptionConfirmed && (
             <div className="rounded-2xl border border-primary-200 bg-primary-50 p-5 text-sm text-ink" role="status">
-              <RefreshCw className="mr-2 inline h-4 w-4 animate-spin" /> Payment received. Waiting for Stripe to confirm the subscription…
+              <RefreshCw className="mr-2 inline h-4 w-4 animate-spin" /> Checkout returned successfully. Waiting for Stripe to confirm the subscription…
+            </div>
+          )}
+          {checkoutWaitExpired && !subscriptionConfirmed && (
+            <div className="flex flex-col gap-3 rounded-2xl border border-amber-300/40 bg-amber-50 p-5 text-sm text-amber-950 sm:flex-row sm:items-center sm:justify-between" role="status">
+              <span>Stripe has not confirmed this subscription yet. Your plan remains pending; check again shortly.</span>
+              <button type="button" onClick={checkSubscriptionAgain} className="min-h-10 rounded-lg border border-amber-700/30 px-3 font-semibold hover:bg-amber-100" data-testid="billing-refresh-status">Refresh status</button>
             </div>
           )}
 
@@ -126,7 +153,9 @@ export default function Billing() {
               <div>
                 <h2 id="current-plan-title" className="text-lg font-bold text-ink">Current subscription</h2>
                 <p className="mt-2 text-sm text-muted">
-                  {status?.plan_label
+                  {checkoutPending
+                    ? "Payment returned. Subscription confirmation is pending."
+                    : status?.plan_label
                     ? `${status.plan_label} plan · ${status.status.replaceAll("_", " ")}`
                     : status?.enforcement_enabled
                       ? "No company subscription is active."
