@@ -1,6 +1,8 @@
 import asyncio
+import ipaddress
 import logging
 import os
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Literal
@@ -52,29 +54,91 @@ def _stripe_price_id(plan_key: str) -> str:
     return value
 
 
+def _normalized_frontend_origin(value: str, *, production: bool) -> str | None:
+    value = value.strip()
+    if not value or any(character.isspace() for character in value):
+        return None
+    try:
+        parsed = urlparse(value)
+        hostname = parsed.hostname
+        port = parsed.port
+    except ValueError:
+        return None
+
+    scheme = parsed.scheme.lower()
+    if scheme not in {"http", "https"} or (production and scheme != "https"):
+        return None
+    if not parsed.netloc or not hostname or parsed.username is not None or parsed.password is not None:
+        return None
+    if parsed.path or parsed.query or parsed.fragment or "?" in value or "#" in value or "%" in parsed.netloc:
+        return None
+    if parsed.netloc.endswith(":"):
+        return None
+
+    try:
+        address = ipaddress.ip_address(hostname)
+        normalized_host = f"[{address.compressed}]" if address.version == 6 else address.compressed
+    except ValueError:
+        try:
+            normalized_host = hostname.encode("idna").decode("ascii").lower()
+        except UnicodeError:
+            return None
+        labels = normalized_host.split(".")
+        if not all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label) for label in labels):
+            return None
+
+    if port is not None and not (
+        (scheme == "https" and port == 443) or (scheme == "http" and port == 80)
+    ):
+        normalized_host = f"{normalized_host}:{port}"
+    return f"{scheme}://{normalized_host}"
+
+
 def _frontend_url() -> str:
-    value = os.environ.get("PUBLIC_FRONTEND_URL", "").strip().rstrip("/")
-    parsed = urlparse(value)
-    if parsed.scheme not in {"http", "https"} or not parsed.netloc or parsed.path or parsed.query or parsed.fragment:
+    value = os.environ.get("PUBLIC_FRONTEND_URL", "").strip()
+    production = os.environ.get("APP_ENV", "development").strip().lower() in {"prod", "production"}
+    normalized = _normalized_frontend_origin(value, production=production)
+    if normalized is None:
         raise HTTPException(
             status_code=503,
             detail="PUBLIC_FRONTEND_URL must be configured as the frontend origin (scheme and host only)",
         )
-    if os.environ.get("APP_ENV", "development").strip().lower() in {"prod", "production"} and parsed.scheme != "https":
-        raise HTTPException(status_code=503, detail="PUBLIC_FRONTEND_URL must use HTTPS in production")
     return value
 
 
-def _origin_matches_frontend(origin: str | None, frontend_url: str) -> bool:
-    if not origin:
-        return True
-    request_origin = urlparse(origin.strip())
-    frontend_origin = urlparse(frontend_url)
-    if request_origin.scheme not in {"http", "https"} or not request_origin.netloc:
-        return False
-    return (request_origin.scheme.lower(), request_origin.netloc.lower()) == (
-        frontend_origin.scheme.lower(), frontend_origin.netloc.lower()
-    )
+def _allowed_frontend_origins(frontend_url: str) -> set[str]:
+    configured = os.environ.get("ALLOWED_FRONTEND_ORIGINS", "")
+    values = [value.strip() for value in configured.split(",")]
+    production = os.environ.get("APP_ENV", "development").strip().lower() in {"prod", "production"}
+    if not configured.strip() or any(not value for value in values):
+        raise HTTPException(status_code=503, detail="ALLOWED_FRONTEND_ORIGINS must list valid frontend origins")
+
+    allowed = set()
+    for value in values:
+        normalized = _normalized_frontend_origin(value, production=production)
+        if normalized is None:
+            raise HTTPException(status_code=503, detail="ALLOWED_FRONTEND_ORIGINS contains an invalid frontend origin")
+        allowed.add(normalized)
+
+    canonical = _normalized_frontend_origin(frontend_url, production=production)
+    if canonical not in allowed:
+        raise HTTPException(status_code=503, detail="PUBLIC_FRONTEND_URL must be included in ALLOWED_FRONTEND_ORIGINS")
+    return allowed
+
+
+def _checkout_frontend_origin(origin: str | None, frontend_url: str, allowed_origins: set[str]) -> str:
+    if origin is None:
+        return frontend_url
+    if origin != origin.strip():
+        raise HTTPException(status_code=409, detail=f"Start billing from an allowed SMADY site: {frontend_url}")
+    production = os.environ.get("APP_ENV", "development").strip().lower() in {"prod", "production"}
+    normalized = _normalized_frontend_origin(origin, production=production)
+    if normalized is None or normalized not in allowed_origins:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Start billing from an allowed SMADY site: {frontend_url}",
+        )
+    return origin.strip()
 
 
 def _value(obj, key: str, default=None):
@@ -160,13 +224,8 @@ async def create_checkout_session(
     api_key = _stripe_key()
     price_id = _stripe_price_id(body.plan_key)
     frontend_url = _frontend_url()
-    if os.environ.get("APP_ENV", "development").strip().lower() in {"prod", "production"} and not _origin_matches_frontend(
-        request.headers.get("origin"), frontend_url
-    ):
-        raise HTTPException(
-            status_code=409,
-            detail=f"Start billing from the canonical SMADY site: {frontend_url}",
-        )
+    allowed_origins = _allowed_frontend_origins(frontend_url)
+    checkout_origin = _checkout_frontend_origin(request.headers.get("origin"), frontend_url, allowed_origins)
     row = await _subscription_row(db, user["customer_id"])
     if row and row.stripe_subscription_id and row.status not in REPLACEABLE_SUBSCRIPTION_STATUSES:
         raise HTTPException(status_code=409, detail="Manage the existing company subscription in the billing portal")
@@ -216,8 +275,8 @@ async def create_checkout_session(
             customer=stripe_customer_id,
             client_reference_id=str(customer_uuid),
             line_items=[{"price": price_id, "quantity": 1}],
-            success_url=f"{frontend_url}/billing?success=1&session_id={{CHECKOUT_SESSION_ID}}",
-            cancel_url=f"{frontend_url}/billing?checkout=cancelled",
+            success_url=f"{checkout_origin}/billing?success=1&session_id={{CHECKOUT_SESSION_ID}}",
+            cancel_url=f"{checkout_origin}/billing?checkout=cancelled",
             metadata={"customer_id": str(customer_uuid), "plan_key": body.plan_key},
             subscription_data={"metadata": {"customer_id": str(customer_uuid), "plan_key": body.plan_key}},
             allow_promotion_codes=True,

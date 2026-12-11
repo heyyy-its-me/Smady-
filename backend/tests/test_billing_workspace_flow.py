@@ -81,7 +81,7 @@ class FakeDB:
 
 def request(path, origin=None):
     headers = []
-    if origin:
+    if origin is not None:
         headers.append((b"origin", origin.encode()))
     async def receive():
         return {"type": "http.request", "body": b"{}", "more_body": False}
@@ -120,6 +120,10 @@ def workspace_row(workspace_id=WORKSPACE_A, stripe_customer_id="cus_a", last_eve
 def configure_checkout(monkeypatch, *, frontend_url="https://smadyai.com"):
     monkeypatch.setenv("APP_ENV", "production")
     monkeypatch.setenv("PUBLIC_FRONTEND_URL", frontend_url)
+    monkeypatch.setenv(
+        "ALLOWED_FRONTEND_ORIGINS",
+        "https://smadyai.com,https://smady.vercel.app",
+    )
     monkeypatch.setenv("STRIPE_SECRET_KEY", "sk_test_not_a_real_key")
     monkeypatch.setenv("STRIPE_PRICE_MONTHLY", "price_monthly")
     customer_calls = []
@@ -138,7 +142,8 @@ def configure_checkout(monkeypatch, *, frontend_url="https://smadyai.com"):
     return session_calls, customer_calls
 
 
-def test_checkout_keeps_authenticated_workspace_and_canonical_return_origin(monkeypatch):
+@pytest.mark.parametrize("origin", ["https://smadyai.com", "https://smady.vercel.app"])
+def test_checkout_keeps_authenticated_workspace_and_allowed_return_origin(monkeypatch, origin):
     calls, customers = configure_checkout(monkeypatch)
     user = {
         "id": str(UUID("a3e66d10-0a2f-4bd7-a95c-637af846b30c")),
@@ -151,7 +156,7 @@ def test_checkout_keeps_authenticated_workspace_and_canonical_return_origin(monk
     response = asyncio.run(
         billing_router.create_checkout_session(
             billing_router.CheckoutRequest(plan_key="monthly"),
-            request("/api/billing/checkout", "https://smadyai.com"),
+            request("/api/billing/checkout", origin),
             user,
             db,
         )
@@ -165,24 +170,74 @@ def test_checkout_keeps_authenticated_workspace_and_canonical_return_origin(monk
     assert params["client_reference_id"] == str(WORKSPACE_A)
     assert params["metadata"]["customer_id"] == str(WORKSPACE_A)
     assert params["subscription_data"]["metadata"]["customer_id"] == str(WORKSPACE_A)
-    assert params["success_url"].startswith("https://smadyai.com/billing?")
-    assert params["cancel_url"] == "https://smadyai.com/billing?checkout=cancelled"
+    assert params["success_url"].startswith(f"{origin}/billing?")
+    assert params["cancel_url"] == f"{origin}/billing?checkout=cancelled"
 
 
-def test_checkout_rejects_noncanonical_production_origin(monkeypatch):
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "",
+        "https://smady.example",
+        "https://smadyai.com.evil.example",
+        "https://smadyai.com/path",
+        "https://smadyai.com?",
+        "https://smadyai.com#",
+        "https://user@smadyai.com",
+        "https://smadyai.com:invalid",
+        "https://smadyai.com:",
+        "https://smadyai.com ",
+        "http://smadyai.com",
+        "null",
+    ],
+)
+def test_checkout_rejects_unknown_or_malformed_production_origin(monkeypatch, origin):
     calls, _customers = configure_checkout(monkeypatch)
     with pytest.raises(HTTPException) as error:
         asyncio.run(
             billing_router.create_checkout_session(
                 billing_router.CheckoutRequest(plan_key="monthly"),
-                request("/api/billing/checkout", "https://smady.vercel.app"),
+                request("/api/billing/checkout", origin),
                 {"customer_id": str(WORKSPACE_A), "email": "user@example.test"},
                 FakeDB(),
             )
         )
     assert error.value.status_code == 409
-    assert "https://smadyai.com" in error.value.detail
+    assert "allowed SMADY site" in error.value.detail
     assert not calls
+
+
+@pytest.mark.parametrize(
+    "configured",
+    [
+        "",
+        "https://smadyai.com,",
+        "https://smadyai.com/path,https://smady.vercel.app",
+        "https://smadyai.com,https://user@smady.vercel.app",
+        "https://smadyai.com,http://smady.vercel.app",
+        "https://smady.vercel.app",
+    ],
+)
+def test_allowed_origin_configuration_must_be_valid_and_include_canonical_domain(monkeypatch, configured):
+    configure_checkout(monkeypatch)
+    monkeypatch.setenv("ALLOWED_FRONTEND_ORIGINS", configured)
+    with pytest.raises(HTTPException) as error:
+        billing_router._allowed_frontend_origins(billing_router._frontend_url())
+    assert error.value.status_code == 503
+
+
+def test_checkout_without_origin_uses_the_canonical_frontend_url(monkeypatch):
+    calls, _customers = configure_checkout(monkeypatch)
+    asyncio.run(
+        billing_router.create_checkout_session(
+            billing_router.CheckoutRequest(plan_key="monthly"),
+            request("/api/billing/checkout"),
+            {"customer_id": str(WORKSPACE_A), "email": "user@example.test"},
+            FakeDB(),
+        )
+    )
+    assert calls[0]["success_url"].startswith("https://smadyai.com/billing?")
+    assert calls[0]["cancel_url"] == "https://smadyai.com/billing?checkout=cancelled"
 
 
 def test_billing_status_reads_only_the_authenticated_workspace(monkeypatch):
