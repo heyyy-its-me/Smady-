@@ -158,8 +158,6 @@ async def google_start(
         raise HTTPException(status_code=400, detail="Invalid Google OAuth intent")
     if intent == "connect" and not user:
         raise HTTPException(status_code=401, detail="Sign in before connecting Google")
-    if intent == "connect" and user and not await customer_has_subscription_access(db, user.get("customer_id")):
-        raise HTTPException(status_code=402, detail="Choose or renew a company subscription before connecting Google")
     client_id, _client_secret, redirect_uri, _cipher = _google_settings(require_encryption=intent == "connect")
     nonce = secrets.token_urlsafe(32)
     state = _encode_state(intent, nonce, user["id"] if intent == "connect" else None, return_to)
@@ -342,6 +340,10 @@ async def google_callback(
         if not refresh_token:
             raise OAuthFlowError("refresh_token_missing")
 
+        granted_scopes = token_data.get("scope") or (account_by_user.scopes if account_by_user else "")
+        if not GOOGLE_FULL_ACCESS_SCOPES.issubset(set(granted_scopes.split())):
+            raise OAuthFlowError("required_scopes_missing")
+
         expires_at = datetime.now(timezone.utc) + timedelta(seconds=int(token_data.get("expires_in", 3600)))
         assert cipher is not None
         account_values = {
@@ -350,7 +352,7 @@ async def google_callback(
             "access_token_encrypted": _encrypt_token(cipher, access_token),
             "refresh_token_encrypted": _encrypt_token(cipher, refresh_token),
             "token_expires_at": expires_at,
-            "scopes": token_data.get("scope") or (account_by_user.scopes if account_by_user else ""),
+            "scopes": granted_scopes,
         }
         if account_by_user:
             await db.execute(

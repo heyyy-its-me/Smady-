@@ -1,7 +1,7 @@
 import { useAuth } from "@/context/AuthContext";
 import { PageHeader } from "@/layouts/PageHeader";
 import { AvatarInitial } from "@/components/smady/AvatarStack";
-import { Mail, Building2, Zap, User, Copy, Link2, Unlink } from "lucide-react";
+import { Mail, Building2, Zap, User, Copy, Link2, Unlink, Loader2 } from "lucide-react";
 import { toast } from "@/components/ui/sonner";
 import { useEffect, useState } from "react";
 import { api, formatApiError } from "@/lib/api";
@@ -11,16 +11,29 @@ export default function Profile() {
   const { user } = useAuth();
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const [googleStatus, setGoogleStatus] = useState<{ connected: boolean; needs_reconnect?: boolean; email: string | null } | null>(null);
+  const [googleStatusError, setGoogleStatusError] = useState(false);
+  const [connectingGoogle, setConnectingGoogle] = useState(false);
   const [disconnectingGoogle, setDisconnectingGoogle] = useState(false);
   const [googleDisclosureAccepted, setGoogleDisclosureAccepted] = useState(false);
 
   useEffect(() => {
     api.get("/integrations/google/status")
       .then(({ data }) => setGoogleStatus(data))
-      .catch(() => setGoogleStatus({ connected: false, email: null }));
+      .catch(() => setGoogleStatusError(true));
     const params = new URLSearchParams(window.location.search);
     if (params.get("google") === "connected") toast.success("Google account connected");
-    if (params.get("google") === "error") toast.error("Google account could not be connected. Please try again.");
+    if (params.get("google") === "error") {
+      const reason = params.get("reason");
+      const messages: Record<string, string> = {
+        consent_denied: "Google access was not granted. You can connect later from Profile.",
+        required_scopes_missing: "Google did not grant all requested Gmail and Calendar permissions. Reconnect and approve both permissions.",
+        refresh_token_missing: "Google did not provide the offline access needed to keep this connection active. Please try connecting again.",
+        google_account_in_use: "That Google account is connected to another Smady user.",
+        email_belongs_to_another_account: "This Google email belongs to another Smady account. Sign in to that account to connect it.",
+        another_google_account_connected: "A different Google account is already connected. Disconnect it before connecting another account.",
+      };
+      toast.error(messages[reason ?? ""] ?? "Google could not be connected. Please try again.");
+    }
     if (params.has("google")) window.history.replaceState({}, "", window.location.pathname);
   }, []);
 
@@ -42,6 +55,12 @@ export default function Profile() {
     } finally {
       setDisconnectingGoogle(false);
     }
+  };
+
+  const connectGoogle = () => {
+    setConnectingGoogle(true);
+    // Same-origin navigation sends the Smady auth cookie through the public /api proxy.
+    window.location.assign("/api/auth/google/start?intent=connect");
   };
 
   if (!user) {
@@ -139,14 +158,24 @@ export default function Profile() {
         <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h3 className="font-display text-lg font-bold text-ink">Google account</h3>
+            {googleStatus?.connected && (
+              <p className="mt-1 text-sm font-semibold text-green-700" data-testid="google-connected-status">Google Connected</p>
+            )}
             <p className="mt-1 text-sm text-muted">
-              {googleStatus?.connected
+              {googleStatus === null
+                ? "Checking Google connection…"
+                : googleStatus?.connected
                 ? `Connected as ${googleStatus.email}. Gmail and Calendar are authorized for the actions you request.`
                 : googleStatus?.needs_reconnect
                   ? `Connected as ${googleStatus.email} with older permissions. Reconnect to grant the Gmail and Calendar access now required.`
                   : "Connect the Google account you want Smady and n8n to use for email and calendar actions."}
             </p>
-            {!googleStatus?.connected && (
+            {googleStatusError && (
+              <div role="alert" className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+                Smady could not check your Google connection. Refresh this page before connecting to avoid replacing an existing connection.
+              </div>
+            )}
+            {googleStatus !== null && !googleStatus?.connected && (
               <div className="mt-4 max-w-2xl rounded-xl border border-primary-100 bg-primary-50/70 p-4 text-sm leading-relaxed text-ink">
                 <p><strong>What access means:</strong> Connecting Google requests full Gmail and Calendar access so Smady can read and send email and read, create, and modify calendar events when you request those actions. Google's full-access grants also permit permanent deletion of Gmail messages and calendars and sharing calendars. Smady workflows do not use those extra capabilities. OAuth tokens are encrypted in Smady and short-lived access tokens are passed to the configured n8n workflow to complete the requested action.</p>
                 <p className="mt-2">We do not use Google data for advertising or generalized AI training. Read our <Link to="/privacy" className="font-semibold text-primary-700 underline">Privacy Policy</Link> for details.</p>
@@ -177,13 +206,13 @@ export default function Profile() {
           ) : (
             <button
               type="button"
-              onClick={() => window.location.assign("/api/auth/google/start?intent=connect")}
-              disabled={!googleDisclosureAccepted}
+              onClick={connectGoogle}
+              disabled={!googleDisclosureAccepted || googleStatus === null || googleStatusError || connectingGoogle}
               className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-primary-700"
               data-testid="google-connect-button"
             >
-              <Link2 className="h-4 w-4" />
-              {googleStatus?.needs_reconnect ? "Reconnect Google" : "Connect Google"}
+              {connectingGoogle ? <Loader2 className="h-4 w-4 animate-spin" /> : <Link2 className="h-4 w-4" />}
+              {connectingGoogle ? "Opening Google…" : googleStatus === null ? "Checking connection…" : googleStatus?.needs_reconnect ? "Reconnect Google" : "Connect Google"}
             </button>
           )}
         </div>
