@@ -123,10 +123,17 @@ def _decode_state(state: str | None, cookie_nonce: str | None) -> dict:
     return payload
 
 
-def _redirect(intent: str, return_to: str, reason: str | None = None) -> RedirectResponse:
+def _redirect(
+    intent: str,
+    return_to: str,
+    reason: str | None = None,
+    login_connection_required: bool = False,
+) -> RedirectResponse:
     if reason:
         path = "/profile" if intent == "connect" else return_to
         destination = f"{path}?google=error&reason={reason}"
+    elif intent == "login" and login_connection_required:
+        destination = "/profile?google=needs_connection"
     else:
         destination = "/profile?google=connected" if intent == "connect" else "/dashboard?google=connected"
     response = RedirectResponse(destination, status_code=302)
@@ -158,7 +165,11 @@ async def google_start(
         raise HTTPException(status_code=400, detail="Invalid Google OAuth intent")
     if intent == "connect" and not user:
         raise HTTPException(status_code=401, detail="Sign in before connecting Google")
-    client_id, _client_secret, redirect_uri, _cipher = _google_settings(require_encryption=intent == "connect")
+    if intent == "connect" and user and not await customer_has_subscription_access(db, user.get("customer_id")):
+        raise HTTPException(status_code=402, detail="Choose or renew a company subscription before connecting Google")
+    # Google sign-in also requests the Gmail and Calendar permissions used by
+    # Smady, so token encryption must be configured for both OAuth intents.
+    client_id, _client_secret, redirect_uri, _cipher = _google_settings(require_encryption=True)
     nonce = secrets.token_urlsafe(32)
     state = _encode_state(intent, nonce, user["id"] if intent == "connect" else None, return_to)
     query = urlencode(
@@ -166,14 +177,13 @@ async def google_start(
             "client_id": client_id,
             "redirect_uri": redirect_uri,
             "response_type": "code",
-            "scope": GOOGLE_INTEGRATION_SCOPES if intent == "connect" else GOOGLE_IDENTITY_SCOPES,
+            "scope": GOOGLE_INTEGRATION_SCOPES,
             "include_granted_scopes": "true",
             "prompt": "consent select_account" if intent == "connect" else "select_account",
+            "access_type": "offline",
             "state": state,
         }
     )
-    if intent == "connect":
-        query += "&access_type=offline"
     response = RedirectResponse(f"{GOOGLE_AUTH_URL}?{query}", status_code=302)
     response.set_cookie(
         GOOGLE_STATE_COOKIE,
@@ -206,9 +216,7 @@ async def google_callback(
         if not code:
             raise OAuthFlowError("oauth_code_missing")
 
-        client_id, client_secret, redirect_uri, cipher = _google_settings(
-            require_encryption=state_payload["intent"] == "connect"
-        )
+        client_id, client_secret, redirect_uri, cipher = _google_settings(require_encryption=True)
         async with httpx.AsyncClient(timeout=15) as client:
             token_response = await client.post(
                 GOOGLE_TOKEN_URL,
@@ -317,9 +325,74 @@ async def google_callback(
         if not user_row:
             raise OAuthFlowError("account_not_found")
 
+        account_by_user = (await db.execute(
+            select(google_accounts).where(google_accounts.c.user_id == user_row.id)
+        )).first()
+        if intent == "connect" and account_by_user and account_by_user.google_sub != google_sub:
+            raise OAuthFlowError("another_google_account_connected")
+
+        account_by_google = (await db.execute(
+            select(google_accounts).where(google_accounts.c.google_sub == google_sub)
+        )).first()
+        if account_by_google and str(account_by_google.user_id) != str(user_row.id):
+            raise OAuthFlowError("google_account_in_use")
+
+        scope_value = token_data.get("scope")
+        # Google can omit scope when it granted every requested permission.
+        if scope_value is None:
+            granted_scopes = set(GOOGLE_INTEGRATION_SCOPES.split())
+        elif isinstance(scope_value, str):
+            granted_scopes = set(scope_value.split())
+        else:
+            granted_scopes = set()
+        has_required_scopes = GOOGLE_FULL_ACCESS_SCOPES.issubset(granted_scopes)
+        if intent == "connect" and not has_required_scopes:
+            raise OAuthFlowError("integration_scopes_missing")
+
+        same_google_account = bool(account_by_user and account_by_user.google_sub == google_sub)
+        integration_connected = bool(
+            account_by_user
+            and GOOGLE_FULL_ACCESS_SCOPES.issubset(set((account_by_user.scopes or "").split()))
+        )
+        # A sign-in with another Google identity must not silently replace the
+        # Gmail account a user previously connected in Profile.
+        if has_required_scopes and (not account_by_user or same_google_account):
+            refresh_token = token_data.get("refresh_token")
+            if not refresh_token and same_google_account:
+                assert cipher is not None
+                refresh_token = _decrypt_token(cipher, account_by_user.refresh_token_encrypted)
+
+            if refresh_token:
+                try:
+                    expires_in = int(token_data.get("expires_in", 3600))
+                except (TypeError, ValueError):
+                    raise OAuthFlowError("token_exchange_failed")
+                expires_at = datetime.now(timezone.utc) + timedelta(seconds=expires_in)
+                assert cipher is not None
+                stored_scopes = scope_value if isinstance(scope_value, str) and scope_value else GOOGLE_INTEGRATION_SCOPES
+                account_values = {
+                    "google_sub": google_sub,
+                    "email": email,
+                    "access_token_encrypted": _encrypt_token(cipher, access_token),
+                    "refresh_token_encrypted": _encrypt_token(cipher, refresh_token),
+                    "token_expires_at": expires_at,
+                    "scopes": stored_scopes,
+                }
+                if same_google_account:
+                    await db.execute(
+                        update(google_accounts)
+                        .where(google_accounts.c.user_id == user_row.id)
+                        .values(**account_values)
+                    )
+                else:
+                    await db.execute(insert(google_accounts).values(user_id=user_row.id, **account_values))
+                integration_connected = True
+            elif intent == "connect":
+                raise OAuthFlowError("refresh_token_missing")
+
         if intent == "login":
             await db.commit()
-            response = _redirect(intent, return_to)
+            response = _redirect(intent, return_to, login_connection_required=not integration_connected)
             set_auth_cookies(
                 response,
                 create_access_token(str(user_row.id), user_row.email),
@@ -327,41 +400,6 @@ async def google_callback(
             )
             return response
 
-        account_by_user = (await db.execute(
-            select(google_accounts).where(google_accounts.c.user_id == user_row.id)
-        )).first()
-        if account_by_user and account_by_user.google_sub != google_sub:
-            raise OAuthFlowError("another_google_account_connected")
-
-        refresh_token = token_data.get("refresh_token")
-        if not refresh_token and account_by_user:
-            assert cipher is not None
-            refresh_token = _decrypt_token(cipher, account_by_user.refresh_token_encrypted)
-        if not refresh_token:
-            raise OAuthFlowError("refresh_token_missing")
-
-        granted_scopes = token_data.get("scope") or (account_by_user.scopes if account_by_user else "")
-        if not GOOGLE_FULL_ACCESS_SCOPES.issubset(set(granted_scopes.split())):
-            raise OAuthFlowError("required_scopes_missing")
-
-        expires_at = datetime.now(timezone.utc) + timedelta(seconds=int(token_data.get("expires_in", 3600)))
-        assert cipher is not None
-        account_values = {
-            "google_sub": google_sub,
-            "email": email,
-            "access_token_encrypted": _encrypt_token(cipher, access_token),
-            "refresh_token_encrypted": _encrypt_token(cipher, refresh_token),
-            "token_expires_at": expires_at,
-            "scopes": granted_scopes,
-        }
-        if account_by_user:
-            await db.execute(
-                update(google_accounts)
-                .where(google_accounts.c.user_id == user_row.id)
-                .values(**account_values)
-            )
-        else:
-            await db.execute(insert(google_accounts).values(user_id=user_row.id, **account_values))
         await db.commit()
 
         response = _redirect(intent, return_to)

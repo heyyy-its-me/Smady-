@@ -14,12 +14,12 @@ export default function TermsOfService() {
 
       <section>
         <h2>2. Accounts and security</h2>
-        <p>You must provide accurate account information, keep your credentials secure, and promptly notify the operator of suspected unauthorized use. You are responsible for activity performed through your account. Google sign-in authenticates your Smady account; it does not by itself connect Gmail or Calendar. You must separately authorize Google in Profile before Smady workflows can use those services.</p>
+        <p>You must provide accurate account information, keep your credentials secure, and promptly notify the operator of suspected unauthorized use. You are responsible for activity performed through your account. Choosing Google on Login/Signup asks for Gmail and Calendar permissions in the same authorization flow. If you use email and password, you can choose to connect Google later in Profile. If Google completes sign-in without returning Gmail/Calendar permissions, you can still use Profile to connect them later; canceling the Google authorization stops that sign-in attempt.</p>
       </section>
 
       <section>
         <h2>3. Google and other connected services</h2>
-        <p>If you connect Google, you authorize Smady to use the full Gmail and Calendar scopes shown in Google's consent screen to read and send email and read, create, and modify calendar events for the features you invoke. Google also grants the technical ability to permanently delete Gmail messages and calendars and share calendars; Smady workflows do not use those capabilities. Calendar actions may include attendees and Google Meet conference data. You can disconnect Google from Profile or revoke access in your Google Account. Google services remain subject to Google's terms and availability.</p>
+        <p>If you authorize Google during Login/Signup or later in Profile, you authorize Smady to use the full Gmail and Calendar scopes shown in Google's consent screen to read and send email and read, create, and modify calendar events for the features you invoke. Google also grants the technical ability to permanently delete Gmail messages and calendars and share calendars; Smady workflows do not use those capabilities. Calendar actions may include attendees and Google Meet conference data. You can disconnect Google from Profile or revoke access in your Google Account. Google services remain subject to Google's terms and availability.</p>
         <p>Some actions are carried out by configured automation providers, including n8n. You instruct Smady to transmit the minimum information necessary to the selected service to complete your requested workflow. Workflow execution can fail, be delayed, or be retried; review status in Smady and avoid duplicate sends/events if a workflow reports an uncertain outcome.</p>
       </section>
 

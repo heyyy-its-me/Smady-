@@ -1,6 +1,6 @@
 # Google sign-in and n8n mail/calendar setup
 
-Smady uses Google OAuth both to sign users in and to let each user authorize their own Gmail sending and Google Calendar event creation. Google refresh tokens are encrypted in the app database. n8n receives only a short-lived access token when it asks for one; it never receives or stores the user's refresh token.
+Choosing Google on Login/Signup requests identity, Gmail, and Calendar authorization together. Email/password users can connect Google later from Profile. Google refresh tokens are encrypted in the app database. n8n receives only a short-lived access token when it asks for one; it never receives or stores the user's refresh token. Google remembers consent, so it may not show the same permissions prompt on every later login.
 
 ## 1. Configure Google OAuth
 
@@ -15,7 +15,7 @@ Smady uses Google OAuth both to sign users in and to let each user authorize the
    - `GOOGLE_CLIENT_ID`: OAuth client ID
    - `GOOGLE_CLIENT_SECRET`: OAuth client secret
    - `GOOGLE_REDIRECT_URI`: the exact callback URL above
-   - `GOOGLE_TOKEN_ENCRYPTION_KEY`: a Fernet key generated with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`
+   - `GOOGLE_TOKEN_ENCRYPTION_KEY`: a Fernet key generated with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`; required on Google Login/Signup and Profile connect, and must remain stable so existing tokens can be decrypted
    - `PUBLIC_FRONTEND_URL`: `https://YOUR-FRONTEND-DOMAIN`, used to build password-reset links
    - `MAILJET_API_KEY` / `MAILJET_API_SECRET`: Mailjet v3.1 API credentials; store in the backend secret manager
    - `MAILJET_FROM_EMAIL`: a sender address verified in Mailjet
@@ -31,7 +31,7 @@ The endpoint limits password-reset requests to **three per normalized email addr
 
 For deliverability, verify the sender/domain in Mailjet and publish the exact SPF and DKIM DNS records Mailjet provides. Configure a DMARC policy for the sending domain and make sure the visible `From` domain aligns with the authenticated domain. If the domain already has SPF, merge Mailjet's include into the existing SPF record; do not publish multiple SPF records. Start with low transactional volume and monitor Mailjet's delivery/bounce events. Inbox placement depends on domain reputation, recipient/provider policies, and user behavior; **no template or provider can guarantee a 99% inbox rate**. The HTML and plain-text reset template is inline in `backend/mailjet_mailer.py` and does not require a Mailjet template ID.
 
-Google authorization is incremental: Login/Signup requests only `openid`, `email`, and `profile` for identity. A signed-in user must separately review the in-product disclosure and choose **Profile → Connect Google** to grant `https://mail.google.com/` and `https://www.googleapis.com/auth/calendar` for Gmail and Calendar features. These are full-access grants, not read-only scopes:
+When users choose Google on Login/Signup, Smady requests identity plus the Gmail and Calendar scopes in the same OAuth flow. The Login/Signup screen explains the permissions and requires the user to affirm consent before redirecting to Google. Google returns the user to Smady, which encrypts and stores the account's OAuth tokens for later user-requested actions. If a user uses email/password instead, they can connect Google later in **Profile → Google account**. A Google identity login can still complete if Google returns identity permission without the requested Gmail/Calendar scopes; the user is then sent to Profile to connect them. These are full-access grants, not read-only scopes:
 
 | Feature | Permission/API | What it allows |
 |---|---|---|
@@ -62,7 +62,7 @@ For a public, external-user launch, use Google's current [submission flow](https
 
 - **Gmail policy is a product-use gate, not just an OAuth form.** Google's [Gmail API policy](https://developers.google.com/gmail/api/policy) only approves specified user-benefiting purposes. It says CRM/bulk commercial messages are acceptable only when the recipients consented to receive them, and prohibits spam/unsolicited commercial mail. Smady's lead-outreach use must meet this requirement; if the intended use is unsolicited cold email, do not claim it is compliant in the verification request. Google can reject that use case even if the OAuth implementation works.
 - **The campaign checkbox is an attestation, not proof of opt-in.** Smady now requires and records the user's confirmation that all campaign recipients consented, but it does not independently verify that consent. You still need a documented source/record for recipient consent, an unsubscribe process in the email workflow, and controls to suppress opted-out recipients. A checked box cannot make unsolicited outreach compliant.
-- **Login and API consent are now separate.** Login/Signup requests only basic identity. A signed-in user must affirm the in-product disclosure and choose **Connect Google** before Smady requests Gmail/Calendar scopes. Reconnect existing accounts to grant the expanded scopes. Record this exact scope sequence in the review video.
+- **Login/Signup includes Google API consent.** The user sees Smady's disclosure and affirmatively opts in before Google requests identity, Gmail, and Calendar scopes together. Email/password users can connect Google later in Profile. Existing grants are not necessarily prompted again on every Google login; Google may show consent when scopes are new or the grant has been revoked. Record the flow and exact scopes that production actually requests in the review video.
 - **Legal pages are drafted, but operator details must be completed.** The Privacy Policy and Terms pages are public at `/privacy` and `/terms`, and the landing/signup links point to them. Set `VITE_LEGAL_OPERATOR_NAME` and `VITE_PRIVACY_CONTACT_EMAIL`, confirm data-provider, retention, deletion, and legal-entity details match production, and obtain jurisdiction-specific legal review. Do not submit while the pages show the missing-contact warning or contain inaccurate statements.
 - **Provide real operator/contact details.** Set `VITE_LEGAL_OPERATOR_NAME` and `VITE_PRIVACY_CONTACT_EMAIL` in the frontend build environment. Use the legally responsible operator name and a monitored mailbox; do not submit while the page displays its configuration warning. The policies are product-specific drafts, not a substitute for jurisdiction-specific counsel or confirming actual retention/provider arrangements.
 - **Time:** Google's current guidance says sensitive-scope verification can take up to 10 days. A restricted-scope security assessment, follow-up requests, or required fixes can extend the launch timeline. Check Verification Center for the current project-specific status; approval timing is not guaranteed.
@@ -71,9 +71,9 @@ For a public, external-user launch, use Google's current [submission flow](https
 
 ## 2. User experience
 
-- The Google buttons on Login/Signup create an account on first sign-in or log in an existing Google-linked account. New users receive the same app-generated UUID user ID as password signups and a personal workspace.
+- The Google buttons on Login/Signup create an account on first sign-in or log in an existing Google-linked account. New users receive the same app-generated UUID user ID as password signups and a personal workspace. The same flow requests identity and the Gmail/Calendar scopes and stores any granted integration tokens encrypted.
 - A verified Google email that matches an existing Smady account is linked to that account; the existing password remains unchanged.
-- Users can connect or disconnect Google under **Profile → Google account**.
+- Users who sign up or sign in with email/password can connect or disconnect Google under **Profile → Google account**. A user who declines the Gmail/Calendar scopes during Google login can also connect later from Profile if Google completes the identity login.
 - `GET /api/integrations/google/status` reports connection state and the Google email, but never returns credentials.
 
 ## 3. Replace Gmail/Calendar nodes in n8n
@@ -211,7 +211,7 @@ Use the actual names of your trigger and Calendar HTTP Request nodes. The callba
 
 ### F. Test and protect execution data
 
-1. Connect a test user's Google account from Smady **Profile → Google account**.
+1. Sign up or sign in with Google and accept the requested scopes, or sign in with email/password and connect a test Google account from **Profile → Google account**.
 2. Run the test workflow with that user's `user_id`; confirm the sent message appears in that user's Sent folder and the event/Meet link is in that user's Calendar and Smady meeting.
 3. Verify a user who has not connected Google gets a clear `404`; `409` means they need to reconnect Google in Profile. Do not fall back to your personal/shared account.
 4. The token response is sensitive. Avoid pinning it, redact it from logs, and configure n8n execution retention not to persist successful run data if that fits your operations. The endpoint sets `Cache-Control: no-store`.
