@@ -42,7 +42,11 @@ export default function Login() {
 
   const startGoogleLogin = () => {
     const returnTo = checkout.planId ? `/login?plan=${checkout.planId}` : "/login";
-    const params = new URLSearchParams({ intent: "login", return_to: returnTo });
+    const params = new URLSearchParams({
+      intent: "login",
+      return_to: returnTo,
+      frontend_origin: window.location.origin,
+    });
     window.location.assign(`/api/auth/google/start?${params.toString()}`);
   };
 

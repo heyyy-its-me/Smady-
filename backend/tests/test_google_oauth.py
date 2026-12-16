@@ -234,7 +234,12 @@ def test_google_start_builds_consent_url_and_httponly_state_cookie(monkeypatch):
     monkeypatch.setenv("GOOGLE_REDIRECT_URI", "https://app.example/api/auth/google/callback")
     monkeypatch.setenv("JWT_SECRET", TEST_SECRET)
 
-    response = asyncio.run(google_router.google_start(intent="login", return_to="/signup", user=None))
+    response = asyncio.run(google_router.google_start(
+        intent="login",
+        return_to="/signup",
+        frontend_origin="https://app.example",
+        user=None,
+    ))
     parsed_url = urlparse(response.headers["location"])
     params = parse_qs(parsed_url.query)
     assert parsed_url.netloc == "accounts.google.com"
@@ -249,6 +254,94 @@ def test_google_start_builds_consent_url_and_httponly_state_cookie(monkeypatch):
     assert state_cookie["path"] == google_router.GOOGLE_STATE_COOKIE_PATH
     state_payload = google_router._decode_state(params["state"][0], state_cookie.value)
     assert state_payload["return_to"] == "/signup"
+
+
+def test_google_login_start_canonicalizes_before_setting_state_cookie(monkeypatch):
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "test-client-id")
+    monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "test-client-secret")
+    monkeypatch.setenv("GOOGLE_REDIRECT_URI", "https://smadyai.com/api/auth/google/callback")
+
+    response = asyncio.run(google_router.google_start(
+        intent="login",
+        return_to="/signup",
+        frontend_origin="https://smady.vercel.app",
+        user=None,
+    ))
+
+    assert response.status_code == 302
+    assert response.headers["location"] == (
+        "https://smadyai.com/api/auth/google/start?intent=login&return_to=%2Fsignup"
+        "&frontend_origin=https%3A%2F%2Fsmadyai.com"
+    )
+    assert "set-cookie" not in response.headers
+
+
+def test_google_login_start_canonicalizes_when_frontend_origin_is_missing(monkeypatch):
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "test-client-id")
+    monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "test-client-secret")
+    monkeypatch.setenv("GOOGLE_REDIRECT_URI", "https://smadyai.com/api/auth/google/callback")
+
+    response = asyncio.run(google_router.google_start(
+        intent="login", return_to="/login", user=None
+    ))
+
+    assert response.status_code == 302
+    assert response.headers["location"] == (
+        "https://smadyai.com/api/auth/google/start?intent=login&return_to=%2Flogin"
+        "&frontend_origin=https%3A%2F%2Fsmadyai.com"
+    )
+    assert "set-cookie" not in response.headers
+    canonical_origin = parse_qs(urlparse(response.headers["location"]).query)["frontend_origin"][0]
+    canonical_start = asyncio.run(google_router.google_start(
+        intent="login", return_to="/login", frontend_origin=canonical_origin, user=None
+    ))
+    assert urlparse(canonical_start.headers["location"]).netloc == "accounts.google.com"
+    state_cookie = SimpleCookie()
+    state_cookie.load(canonical_start.headers["set-cookie"])
+    assert state_cookie[google_router.GOOGLE_STATE_COOKIE].value
+    assert state_cookie[google_router.GOOGLE_STATE_COOKIE]["domain"] == ""
+
+
+def test_google_login_start_ignores_arbitrary_origin_as_redirect_destination(monkeypatch):
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "test-client-id")
+    monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "test-client-secret")
+    monkeypatch.setenv("GOOGLE_REDIRECT_URI", "https://smadyai.com/api/auth/google/callback")
+
+    response = asyncio.run(google_router.google_start(
+        intent="login",
+        return_to="/login",
+        frontend_origin="https://attacker.example",
+        user=None,
+    ))
+
+    assert response.status_code == 302
+    assert response.headers["location"].startswith("https://smadyai.com/api/auth/google/start?")
+    assert "attacker.example" not in response.headers["location"]
+    assert "set-cookie" not in response.headers
+
+
+def test_google_login_start_on_callback_origin_creates_state_cookie(monkeypatch):
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "test-client-id")
+    monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "test-client-secret")
+    monkeypatch.setenv("GOOGLE_REDIRECT_URI", "https://smadyai.com/api/auth/google/callback")
+    monkeypatch.setenv("JWT_SECRET", TEST_SECRET)
+
+    response = asyncio.run(google_router.google_start(
+        intent="login",
+        return_to="/login",
+        frontend_origin="https://smadyai.com",
+        user=None,
+    ))
+
+    assert response.status_code == 302
+    assert urlparse(response.headers["location"]).netloc == "accounts.google.com"
+    assert "set-cookie" in response.headers
+    state_cookie = SimpleCookie()
+    state_cookie.load(response.headers["set-cookie"])
+    assert state_cookie[google_router.GOOGLE_STATE_COOKIE]["domain"] == ""
+    # The frontend reaches this route on the configured callback host, so this
+    # host-only cookie is scoped to that same canonical callback host.
+    assert state_cookie[google_router.GOOGLE_STATE_COOKIE]["path"] == google_router.GOOGLE_STATE_COOKIE_PATH
 
 
 def test_google_connect_requests_integration_scopes_after_explicit_login(monkeypatch):
@@ -312,6 +405,9 @@ def test_google_login_alone_does_not_create_a_gmail_calendar_connection(monkeypa
         if getattr(statement, "is_insert", False)
     ]
     assert response.headers["location"] == "/dashboard?google=connected"
+    auth_cookies = response.headers.getlist("set-cookie")
+    assert any(cookie.startswith("access_token=") and "httponly" in cookie.lower() for cookie in auth_cookies)
+    assert any(cookie.startswith("refresh_token=") and "httponly" in cookie.lower() for cookie in auth_cookies)
     assert inserted_tables == ["google_identities"]
     assert db.commits == 1
 

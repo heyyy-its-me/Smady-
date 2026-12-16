@@ -2,7 +2,7 @@ import logging
 import os
 import secrets
 from datetime import datetime, timedelta, timezone
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 from uuid import UUID
 
 import httpx
@@ -147,10 +147,32 @@ def _workspace_name(email: str) -> str:
     return domain.split(".", 1)[0].replace("-", " ").replace("_", " ").title() or "Personal workspace"
 
 
+def _google_login_start_url(redirect_uri: str) -> tuple[str, str]:
+    """Return the trusted frontend OAuth start URL and origin for this callback."""
+    parsed = urlsplit(redirect_uri)
+    try:
+        _ = parsed.port
+    except ValueError:
+        raise HTTPException(status_code=503, detail="Google sign-in is not configured correctly")
+    if (
+        parsed.scheme not in {"https", "http"}
+        or not parsed.hostname
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.path != "/api/auth/google/callback"
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise HTTPException(status_code=503, detail="Google sign-in is not configured correctly")
+    origin = f"{parsed.scheme}://{parsed.netloc}"
+    return f"{origin}/api/auth/google/start", origin
+
+
 @auth_router.get("/start")
 async def google_start(
     intent: str = "login",
     return_to: str = "/login",
+    frontend_origin: str | None = None,
     user: dict | None = Depends(get_optional_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -159,6 +181,15 @@ async def google_start(
     if intent == "connect" and not user:
         raise HTTPException(status_code=401, detail="Sign in before connecting Google")
     client_id, _client_secret, redirect_uri, _cipher = _google_settings(require_encryption=intent == "connect")
+    if intent == "login":
+        canonical_start_url, canonical_origin = _google_login_start_url(redirect_uri)
+        if frontend_origin != canonical_origin:
+            canonical_query = urlencode({
+                "intent": "login",
+                "return_to": return_to if return_to in {"/login", "/signup"} else "/login",
+                "frontend_origin": canonical_origin,
+            })
+            return RedirectResponse(f"{canonical_start_url}?{canonical_query}", status_code=302)
     nonce = secrets.token_urlsafe(32)
     state = _encode_state(intent, nonce, user["id"] if intent == "connect" else None, return_to)
     query = urlencode(
