@@ -4,11 +4,13 @@ import sys
 from http.cookies import SimpleCookie
 from types import SimpleNamespace
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlencode, urlparse
 
 import pytest
 from cryptography.fernet import Fernet
 from fastapi import HTTPException
+from fastapi.testclient import TestClient
+from starlette.requests import Request
 from starlette.responses import Response
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
@@ -27,6 +29,7 @@ for key, value in {
     os.environ.setdefault(key, value)
 
 from routers import google_router, meetings_router, outreach_router  # noqa: E402
+import server  # noqa: E402
 
 
 class NoQueryDatabase:
@@ -50,6 +53,83 @@ class FakeMeetingDatabase:
 
     async def commit(self):
         self.commits += 1
+
+
+class FakeOAuthDatabase:
+    def __init__(self, rows):
+        self.rows = iter(rows)
+        self.statements = []
+        self.commits = 0
+        self.rollbacks = 0
+
+    async def execute(self, statement, *_args, **_kwargs):
+        self.statements.append(statement)
+        row = next(self.rows, None)
+        return type("Result", (), {
+            "first": lambda _self: row,
+            "scalar_one": lambda _self: row,
+        })()
+
+    async def commit(self):
+        self.commits += 1
+
+    async def rollback(self):
+        self.rollbacks += 1
+
+
+class FakeGoogleResponse:
+    status_code = 200
+
+    def __init__(self, payload):
+        self.payload = payload
+
+    def json(self):
+        return self.payload
+
+
+class FakeGoogleOAuthClient:
+    def __init__(self, token_data, profile):
+        self.token_data = token_data
+        self.profile = profile
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_args):
+        return None
+
+    async def post(self, url, *, data):
+        assert url == google_router.GOOGLE_TOKEN_URL
+        assert data["grant_type"] == "authorization_code"
+        return FakeGoogleResponse(self.token_data)
+
+    async def get(self, url, *, headers):
+        assert url == google_router.GOOGLE_USERINFO_URL
+        assert headers["Authorization"].startswith("Bearer ")
+        return FakeGoogleResponse(self.profile)
+
+
+def google_callback_request(intent, user_id=None):
+    nonce = "oauth-callback-test-nonce"
+    state = google_router._encode_state(intent, nonce, user_id, "/login")
+    query = urlencode({"code": "test-auth-code", "state": state})
+
+    async def receive():
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    return Request({
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": "2.3"},
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": "https",
+        "path": "/api/auth/google/callback",
+        "raw_path": b"/api/auth/google/callback",
+        "query_string": query.encode(),
+        "headers": [(b"cookie", f"{google_router.GOOGLE_STATE_COOKIE}={nonce}".encode())],
+        "client": ("127.0.0.1", 12345),
+        "server": ("smadyai.com", 443),
+    }, receive=receive)
 
 
 def test_google_oauth_state_is_signed_and_bound_to_cookie_nonce(monkeypatch):
@@ -80,17 +160,18 @@ def test_google_start_builds_consent_url_and_httponly_state_cookie(monkeypatch):
     monkeypatch.setenv("GOOGLE_CLIENT_ID", "test-client-id")
     monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "test-client-secret")
     monkeypatch.setenv("GOOGLE_REDIRECT_URI", "https://app.example/api/auth/google/callback")
-    monkeypatch.setenv("GOOGLE_TOKEN_ENCRYPTION_KEY", Fernet.generate_key().decode())
     monkeypatch.setenv("JWT_SECRET", TEST_SECRET)
 
-    response = asyncio.run(google_router.google_start(intent="login", return_to="/signup", user=None))
+    response = asyncio.run(google_router.google_start(
+        intent="login", return_to="/signup", frontend_origin="https://app.example", user=None
+    ))
     parsed_url = urlparse(response.headers["location"])
     params = parse_qs(parsed_url.query)
     assert parsed_url.netloc == "accounts.google.com"
     assert params["client_id"] == ["test-client-id"]
     assert params["prompt"] == ["select_account"]
-    assert params["scope"][0] == google_router.GOOGLE_INTEGRATION_SCOPES
-    assert params["access_type"] == ["offline"]
+    assert params["scope"][0] == google_router.GOOGLE_IDENTITY_SCOPES
+    assert "access_type" not in params
     cookie = SimpleCookie()
     cookie.load(response.headers["set-cookie"])
     state_cookie = cookie[google_router.GOOGLE_STATE_COOKIE]
@@ -98,6 +179,36 @@ def test_google_start_builds_consent_url_and_httponly_state_cookie(monkeypatch):
     assert state_cookie["path"] == google_router.GOOGLE_STATE_COOKIE_PATH
     state_payload = google_router._decode_state(params["state"][0], state_cookie.value)
     assert state_payload["return_to"] == "/signup"
+
+
+@pytest.mark.parametrize("frontend_origin", [None, "https://smady.vercel.app", "https://untrusted.example"])
+def test_google_login_start_canonicalizes_before_setting_state_cookie(monkeypatch, frontend_origin):
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "test-client-id")
+    monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "test-client-secret")
+    monkeypatch.setenv("GOOGLE_REDIRECT_URI", "https://smadyai.com/api/auth/google/callback")
+
+    response = asyncio.run(google_router.google_start(
+        intent="login", return_to="/login", frontend_origin=frontend_origin, user=None
+    ))
+
+    assert response.status_code == 302
+    assert response.headers["location"].startswith("https://smadyai.com/api/auth/google/start?")
+    assert "untrusted.example" not in response.headers["location"]
+    assert "set-cookie" not in response.headers
+
+
+def test_google_login_start_sets_state_cookie_only_on_canonical_origin(monkeypatch):
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "test-client-id")
+    monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "test-client-secret")
+    monkeypatch.setenv("GOOGLE_REDIRECT_URI", "https://smadyai.com/api/auth/google/callback")
+    monkeypatch.setenv("JWT_SECRET", TEST_SECRET)
+
+    response = asyncio.run(google_router.google_start(
+        intent="login", frontend_origin="https://smadyai.com", user=None
+    ))
+
+    assert urlparse(response.headers["location"]).netloc == "accounts.google.com"
+    assert "set-cookie" in response.headers
 
 
 def test_google_connect_requests_integration_scopes_after_explicit_login(monkeypatch):
@@ -114,6 +225,134 @@ def test_google_connect_requests_integration_scopes_after_explicit_login(monkeyp
     assert google_router.GOOGLE_CALENDAR_SCOPE in params["scope"][0]
     assert params["access_type"] == ["offline"]
     assert params["prompt"] == ["consent select_account"]
+
+
+def test_google_login_callback_redirects_to_dashboard_and_session_restores(monkeypatch):
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "test-client-id")
+    monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "test-client-secret")
+    monkeypatch.setenv("GOOGLE_REDIRECT_URI", "https://smadyai.com/api/auth/google/callback")
+    monkeypatch.setenv("JWT_SECRET", TEST_SECRET)
+    monkeypatch.setenv("BILLING_ENFORCEMENT_ENABLED", "false")
+    user_id = "6c2f34d8-e5f4-4c2e-b3e2-c51e537c7831"
+    user = SimpleNamespace(
+        id=user_id,
+        email="existing-google-user@example.test",
+        full_name="Existing Google User",
+        customer_id="customer-123",
+        created_at=None,
+    )
+    identity = SimpleNamespace(user_id=user_id, google_sub="existing-google-subject")
+    profile = {"email": user.email, "sub": identity.google_sub, "email_verified": True}
+    monkeypatch.setattr(
+        google_router.httpx,
+        "AsyncClient",
+        lambda **_kwargs: FakeGoogleOAuthClient({"access_token": "identity-access"}, profile),
+    )
+    db = FakeOAuthDatabase([identity, user, identity, user, SimpleNamespace(name="Example")])
+    server.app.dependency_overrides[google_router.get_db] = lambda: db
+    try:
+        client = TestClient(server.app, base_url="https://smadyai.com")
+        start = client.get(
+            "/api/auth/google/start",
+            params={"intent": "login", "frontend_origin": "https://smadyai.com"},
+            follow_redirects=False,
+        )
+        assert start.status_code == 302
+        state = parse_qs(urlparse(start.headers["location"]).query)["state"][0]
+
+        callback = client.get(
+            "/api/auth/google/callback",
+            params={"code": "test-auth-code", "state": state},
+            follow_redirects=False,
+        )
+        assert callback.status_code == 302
+        assert callback.headers["location"] == "/dashboard?google=connected"
+        assert "access_token" in client.cookies
+        assert "refresh_token" in client.cookies
+
+        restored_session = client.get("/api/auth/me")
+        assert restored_session.status_code == 200
+        assert restored_session.json()["id"] == user_id
+        assert restored_session.json()["email"] == user.email
+        assert not any(
+            getattr(statement, "is_insert", False) and statement.table.name == "google_accounts"
+            for statement in db.statements
+        )
+    finally:
+        server.app.dependency_overrides.pop(google_router.get_db, None)
+
+
+def test_first_time_google_user_is_created_and_redirected_to_dashboard(monkeypatch):
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "test-client-id")
+    monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "test-client-secret")
+    monkeypatch.setenv("GOOGLE_REDIRECT_URI", "https://smadyai.com/api/auth/google/callback")
+    monkeypatch.setenv("JWT_SECRET", TEST_SECRET)
+    user_id = "6c2f34d8-e5f4-4c2e-b3e2-c51e537c7831"
+    user = SimpleNamespace(
+        id=user_id,
+        email="new-google-user@example.test",
+        full_name="New Google User",
+        customer_id="customer-456",
+        created_at=None,
+    )
+    profile = {
+        "email": user.email,
+        "sub": "new-google-subject",
+        "email_verified": True,
+        "name": user.full_name,
+    }
+    monkeypatch.setattr(
+        google_router.httpx,
+        "AsyncClient",
+        lambda **_kwargs: FakeGoogleOAuthClient({"access_token": "identity-access"}, profile),
+    )
+    db = FakeOAuthDatabase([None, None, None, "customer-456", user, None, None])
+
+    response = asyncio.run(google_router.google_callback(
+        google_callback_request("login"), db
+    ))
+
+    assert response.status_code == 302
+    assert response.headers["location"] == "/dashboard?google=connected"
+    assert any(cookie.startswith("access_token=") for cookie in response.headers.getlist("set-cookie"))
+    assert any(cookie.startswith("refresh_token=") for cookie in response.headers.getlist("set-cookie"))
+    inserted_tables = [
+        statement.table.name
+        for statement in db.statements
+        if getattr(statement, "is_insert", False)
+    ]
+    assert inserted_tables == ["customers", "users", "google_identities"]
+    assert "google_accounts" not in inserted_tables
+    assert db.commits == 1
+
+
+def test_cancelled_google_login_redirects_back_with_error(monkeypatch):
+    monkeypatch.setenv("JWT_SECRET", TEST_SECRET)
+    nonce = "cancelled-login-test-nonce"
+    state = google_router._encode_state("login", nonce, None, "/login")
+    db = FakeOAuthDatabase([])
+    query = urlencode({"error": "access_denied", "state": state})
+
+    async def receive():
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    request = Request({
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": "2.3"},
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": "https",
+        "path": "/api/auth/google/callback",
+        "raw_path": b"/api/auth/google/callback",
+        "query_string": query.encode(),
+        "headers": [(b"cookie", f"{google_router.GOOGLE_STATE_COOKIE}={nonce}".encode())],
+        "client": ("127.0.0.1", 12345),
+        "server": ("smadyai.com", 443),
+    }, receive=receive)
+    response = asyncio.run(google_router.google_callback(request, db))
+
+    assert response.headers["location"].startswith("/login?google=error&reason=consent_denied")
+    assert db.statements == []
 
 
 def test_campaign_api_rejects_without_recipient_opt_in_attestation(monkeypatch):

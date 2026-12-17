@@ -135,7 +135,11 @@ export default function Login() {
       </div>
       <div className="grid grid-cols-2 gap-3">
         {["Google","Microsoft"].map(p => (
-          <button key={p} type="button" disabled={p === "Google" && !googleDisclosureAccepted} onClick={() => p === "Google" && googleDisclosureAccepted && window.location.assign("/api/auth/google/start?intent=login&return_to=%2Flogin")} className="h-10 rounded-xl text-[13px] font-medium disabled:cursor-not-allowed disabled:opacity-50" style={{ background: "rgba(255,255,255,0.05)", color: "rgba(255,255,255,0.6)", border: "1px solid rgba(255,255,255,0.08)" }} data-testid={`login-${p.toLowerCase()}-button`}>
+          <button key={p} type="button" disabled={p === "Google" && !googleDisclosureAccepted} onClick={() => {
+            if (p !== "Google" || !googleDisclosureAccepted) return;
+            const params = new URLSearchParams({ intent: "login", return_to: "/login", frontend_origin: window.location.origin });
+            window.location.assign(`/api/auth/google/start?${params.toString()}`);
+          }} className="h-10 rounded-xl text-[13px] font-medium disabled:cursor-not-allowed disabled:opacity-50" style={{ background: "rgba(255,255,255,0.05)", color: "rgba(255,255,255,0.6)", border: "1px solid rgba(255,255,255,0.08)" }} data-testid={`login-${p.toLowerCase()}-button`}>
             {p}
           </button>
         ))}
