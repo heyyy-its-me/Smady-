@@ -4,6 +4,7 @@ import { X } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { cn, slug } from "@/lib/utils";
+import { matchesOptionSearch } from "@/lib/multiSelectSearch";
 
 interface MultiSelectDropdownProps {
   options: string[];
@@ -13,9 +14,10 @@ interface MultiSelectDropdownProps {
   placeholder?: string;
   icon?: LucideIcon;
   testId?: string;
+  searchAliases?: Record<string, string[]>;
 }
 
-export function MultiSelectDropdown({ options, value, onChange, label, placeholder = "Type or select...", icon: Icon, testId }: MultiSelectDropdownProps) {
+export function MultiSelectDropdown({ options, value, onChange, label, placeholder = "Type or select...", icon: Icon, testId, searchAliases = {} }: MultiSelectDropdownProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const ref = useRef<HTMLDivElement>(null);
@@ -55,7 +57,10 @@ export function MultiSelectDropdown({ options, value, onChange, label, placehold
     };
   }, [open]);
 
-  const available = options.filter((o) => !value.includes(o) && o.toLowerCase().includes(query.toLowerCase()));
+  const available = options.filter((option) =>
+    !value.includes(option) &&
+    matchesOptionSearch(option, query, searchAliases[option] || [])
+  );
   const addTag = (opt: string) => {
     onChange([...value, opt]);
     setQuery("");

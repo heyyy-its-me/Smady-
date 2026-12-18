@@ -26,9 +26,9 @@ import { RunHistoryPicker } from "@/components/smady/RunHistoryPicker";
 import { IcpPickerButton } from "@/components/smady/IcpPickerButton";
 import { SendCampaignCard } from "@/components/smady/SendCampaignCard";
 import { TARGET_INDUSTRIES, industriesForTargets, normalizeSavedIndustries, OTHER_INDUSTRY, restoreOtherSelection, resolveOtherSelection } from "@/lib/industryTaxonomy";
+import { LEAD_COUNTRIES, LEAD_COUNTRY_SEARCH_ALIASES } from "@/lib/countries";
 
 const roles = ["VP of Sales", "Head of Growth", "CRO", "Founder", "Director of Marketing"];
-const countries = ["United States", "United Kingdom", "Canada", "Germany", "India"];
 const cities = ["New York", "London", "Toronto", "Berlin", "Bengaluru"];
 const companySizes = ["1-50", "50-200", "200-1000", "1000+"];
 const PAGE_SIZE = 25;
@@ -508,7 +508,16 @@ export default function Leads() {
             <MultiSelectDropdown icon={UserRound} label="Target Roles" placeholder="Type or select a role..." options={roles} value={selectedRoles} onChange={setSelectedRoles} testId="leads-roles-select" />
           </FormSection>
           <FormSection label="Location" step="02" icon={Globe2}>
-            <MultiSelectDropdown icon={Globe2} label="Countries" placeholder="Type or select a country..." options={countries} value={selectedCountries} onChange={setSelectedCountries} testId="leads-countries-select" />
+            <MultiSelectDropdown
+              icon={Globe2}
+              label="Countries"
+              placeholder="Type or select a country..."
+              options={LEAD_COUNTRIES}
+              value={selectedCountries}
+              searchAliases={LEAD_COUNTRY_SEARCH_ALIASES}
+              onChange={setSelectedCountries}
+              testId="leads-countries-select"
+            />
             <MultiSelectDropdown icon={MapPin} label="Cities" placeholder="Type or select a city..." options={cities} value={selectedCities} onChange={setSelectedCities} testId="leads-cities-select" />
           </FormSection>
           <FormSection label="Company Size" step="03" icon={Building2} tint>

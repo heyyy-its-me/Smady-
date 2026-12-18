@@ -34,10 +34,26 @@ class FakeDatabase:
 
 
 @pytest.mark.parametrize("source", ["linkedin", "google_maps"])
-def test_selected_lead_source_reaches_webhook(monkeypatch, source):
+@pytest.mark.parametrize(
+    "countries",
+    [
+        ["Canada"],
+        ["United States"],
+        ["United Arab Emirates"],
+        ["India"],
+        ["United States", "Canada"],
+        ["United Arab Emirates", "India"],
+    ],
+)
+def test_selected_lead_source_and_countries_reach_webhook(monkeypatch, source, countries):
     captured = {}
 
     monkeypatch.setattr(leads_router, "is_webhook_configured", lambda _kind: True)
+
+    async def allow_rate_limited_test(_db, *_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(leads_router, "enforce_rate_limit", allow_rate_limited_test)
 
     async def capture_webhook(kind, payload):
         captured["kind"] = kind
@@ -46,13 +62,14 @@ def test_selected_lead_source_reaches_webhook(monkeypatch, source):
 
     monkeypatch.setattr(leads_router, "trigger_webhook", capture_webhook)
     monkeypatch.setenv("PUBLIC_BACKEND_URL", "https://backend.example")
-    request = leads_router.LeadsGenerateRequest(leadSource=source)
+    request = leads_router.LeadsGenerateRequest(leadSource=source, countries=countries)
     user = {"id": "user-1", "customer_id": "customer-1"}
 
     asyncio.run(leads_router.generate_leads(request, user, FakeDatabase()))
 
     assert captured["kind"] == "leads"
     assert captured["payload"]["leadSource"] == source
+    assert captured["payload"]["countries"] == countries
 
 
 def test_lead_source_is_required_and_restricted_to_supported_values():
