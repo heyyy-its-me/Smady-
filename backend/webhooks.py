@@ -10,6 +10,7 @@ WEBHOOK_ENV_MAP = {
     "leads": "N8N_LEADS_WEBHOOK_URL",
     "outreach": "N8N_OUTREACH_WEBHOOK_URL",
     "meetings": "N8N_MEETINGS_WEBHOOK_URL",
+    "manual_meetings": "N8N_MANUAL_MEETINGS_WEBHOOK_URL",
     "proposals": "N8N_PROPOSALS_WEBHOOK_URL",
 }
 
@@ -26,6 +27,7 @@ async def trigger_webhook(kind: str, payload: dict) -> bool:
     """Fire the configured n8n webhook.
     - Most webhooks: POST with JSON body.
     - Meetings (book-slot): GET with query params (n8n configured as GET method).
+    - Manual meetings: POST JSON with a stable idempotency key.
     Returns True if accepted (2xx), False otherwise.
     """
     url = os.environ.get(WEBHOOK_ENV_MAP[kind], "").strip()
@@ -33,14 +35,23 @@ async def trigger_webhook(kind: str, payload: dict) -> bool:
         logger.warning(f"n8n webhook for '{kind}' is not configured (env var {WEBHOOK_ENV_MAP[kind]} is empty)")
         return False
     try:
-        async with httpx.AsyncClient(timeout=15) as client:
+        timeout = 60 if kind == "manual_meetings" else 15
+        async with httpx.AsyncClient(timeout=timeout) as client:
             if kind in WEBHOOK_GET_KINDS:
                 # Send as GET with query params — n8n book-slot is GET-only
                 resp = await client.get(url, params=payload)
+            elif kind == "manual_meetings":
+                headers = {
+                    "Idempotency-Key": f"manual-meeting:{payload['user_id']}:{payload['meeting_id']}"
+                }
+                resp = await client.post(url, json=payload, headers=headers)
             else:
                 resp = await client.post(url, json=payload)
             if resp.status_code >= 400:
-                logger.error(f"n8n webhook '{kind}' returned {resp.status_code}: {resp.text[:200]}")
+                if kind == "manual_meetings":
+                    logger.error("n8n webhook '%s' returned HTTP %s", kind, resp.status_code)
+                else:
+                    logger.error(f"n8n webhook '{kind}' returned {resp.status_code}: {resp.text[:200]}")
                 return False
             logger.info(f"n8n webhook '{kind}' → {resp.status_code}")
         return True

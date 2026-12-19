@@ -2,8 +2,10 @@ from fastapi import APIRouter, Depends, HTTPException, Header
 from pydantic import BaseModel, field_validator
 from typing import Optional
 from sqlalchemy import select, insert, update, func
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 import uuid
+import json
 import re
 import logging
 
@@ -114,9 +116,12 @@ async def schedule_meeting(body: ScheduleMeetingRequest, user: dict = Depends(ge
 
     If meeting_time is supplied alongside a date-only meeting_date, we combine them
     into a proper IST datetime and convert to UTC for storage.
-    The same combined datetime is forwarded to the n8n book-slot webhook (if configured)
-    using the EXACT field names the n8n form expects.
+    The manual form is dispatched to its separate n8n POST webhook. The signed
+    book-slot GET endpoint remains reserved for booking-link validation.
     """
+    if not is_webhook_configured("manual_meetings"):
+        raise HTTPException(status_code=503, detail="Manual meeting scheduling is not configured")
+
     # Parse meeting_date — accept both ISO datetime and date-only
     raw_date = body.meeting_date.strip()
 
@@ -127,43 +132,91 @@ async def schedule_meeting(body: ScheduleMeetingRequest, user: dict = Depends(ge
     else:
         meeting_dt = parse_dt(raw_date)
 
-    if await _has_conflict(db, user["id"], meeting_dt):
-        raise HTTPException(status_code=409, detail="This time slot is already booked. Please choose a different time.")
+    # Derive a stable ID from the authenticated owner and exact meeting request so
+    # retries reuse both the DB row and the n8n Idempotency-Key.
+    identity = json.dumps([
+        str(user["id"]), body.lead_name.strip(), body.lead_email.strip().lower(),
+        meeting_dt.isoformat(), body.duration or 30, body.title or "Discovery Call",
+        body.meeting_link or "", body.notes or f"Meeting scheduled manually with {body.lead_name}",
+    ], separators=(",", ":"), ensure_ascii=False)
+    meeting_id = uuid.uuid5(uuid.NAMESPACE_URL, f"smady:manual-meeting:{identity}")
+    row = (await db.execute(
+        select(meetings).where(meetings.c.id == meeting_id, meetings.c.user_id == user["id"])
+    )).first()
 
-    # Save to public.meetings
-    result = await db.execute(
-        insert(meetings).values(
-            user_id=user["id"],
-            lead_name=body.lead_name,
-            lead_email=body.lead_email,
-            meeting_date=meeting_dt,
-            meeting_link=body.meeting_link,
-            notes=body.notes or f"Meeting scheduled manually with {body.lead_name}",
-            status="Pending Reply",
-            source="manual",
-        ).returning(meetings)
+    if row and row.meeting_link and (row.status or "").lower() == "confirmed":
+        return serialize(row)
+
+    if not row:
+        if await _has_conflict(db, user["id"], meeting_dt):
+            raise HTTPException(status_code=409, detail="This time slot is already booked. Please choose a different time.")
+        result = await db.execute(
+            pg_insert(meetings).values(
+                id=meeting_id,
+                user_id=user["id"],
+                lead_name=body.lead_name,
+                lead_email=body.lead_email,
+                meeting_date=meeting_dt,
+                meeting_link=body.meeting_link,
+                notes=body.notes or f"Meeting scheduled manually with {body.lead_name}",
+                status="Pending Reply",
+                source="manual",
+            ).on_conflict_do_nothing(index_elements=[meetings.c.id]).returning(meetings)
+        )
+        row = result.first()
+        if not row:
+            row = (await db.execute(
+                select(meetings).where(meetings.c.id == meeting_id, meetings.c.user_id == user["id"])
+            )).first()
+        if not row:
+            raise HTTPException(status_code=409, detail="Could not create the manual meeting record")
+        await db.commit()
+    else:
+        # Re-dispatch an existing incomplete row with the same IDs on retry.
+        await db.execute(
+            update(meetings)
+            .where(meetings.c.id == meeting_id, meetings.c.user_id == user["id"])
+            .values(status="Pending Reply")
+        )
+        await db.commit()
+
+    n8n_payload = {
+        "meeting_id": str(meeting_id),
+        "user_id": str(user["id"]),
+        "lead_name": body.lead_name,
+        "lead_email": body.lead_email,
+        "meeting_date": raw_date if re.match(r"^\d{4}-\d{2}-\d{2}$", raw_date) else meeting_dt.strftime("%Y-%m-%d"),
+        "meeting_time": body.meeting_time or meeting_dt.astimezone(timezone.utc).strftime("%H:%M"),
+        "duration": body.duration or 30,
+        "title": body.title or "Discovery Call",
+        "notes": body.notes or f"Meeting scheduled manually with {body.lead_name}",
+    }
+    webhook_accepted = await trigger_webhook("manual_meetings", n8n_payload)
+
+    # A completed DB update is definitive even if the HTTP response was lost.
+    # Conversely, a 2xx alone is only acceptance and must not imply completion.
+    confirmed = (await db.execute(
+        select(meetings).where(meetings.c.id == meeting_id, meetings.c.user_id == user["id"])
+    )).first()
+    if confirmed and confirmed.meeting_link and (confirmed.status or "").lower() == "confirmed":
+        return serialize(confirmed)
+
+    if not webhook_accepted:
+        await db.execute(
+            update(meetings)
+            .where(meetings.c.id == meeting_id, meetings.c.user_id == user["id"])
+            .values(status="Failed")
+        )
+        await db.commit()
+        raise HTTPException(
+            status_code=502,
+            detail=f"n8n did not confirm Calendar creation and meeting database update (meeting_id: {meeting_id})",
+        )
+
+    raise HTTPException(
+        status_code=502,
+        detail=f"n8n accepted the request but has not confirmed Calendar creation and meeting database update (meeting_id: {meeting_id})",
     )
-    row = result.first()
-    await db.commit()
-    serialized = serialize(row)
-
-    # Fire n8n book-slot webhook — same fields as the n8n manual booking form
-    if is_webhook_configured("meetings"):
-        n8n_payload = {
-            "meeting_id": str(row.id),
-            "user_id": str(user["id"]),
-            "Client Name": body.lead_name,
-            "Client Email": body.lead_email,
-            "Meeting Date": raw_date if re.match(r"^\d{4}-\d{2}-\d{2}$", raw_date) else meeting_dt.strftime("%Y-%m-%d"),
-            "Meeting Time (24hr, IST)": body.meeting_time or meeting_dt.astimezone(timezone.utc).strftime("%H:%M"),
-            "Duration (minutes)": body.duration or 30,
-            "Meeting Title": body.title or "Discovery Call",
-            "Notes / Description": body.notes or f"Meeting scheduled manually with {body.lead_name}",
-        }
-        await trigger_webhook("meetings", n8n_payload)
-        logger.info("n8n book-slot webhook triggered for %s", body.lead_email)
-
-    return serialized
 
 
 @router.post("/callback")
