@@ -77,3 +77,45 @@ def test_lead_source_is_required_and_restricted_to_supported_values():
         leads_router.LeadsGenerateRequest()
     with pytest.raises(ValidationError):
         leads_router.LeadsGenerateRequest(leadSource="other")
+
+
+def test_location_selections_reach_webhook(monkeypatch):
+    captured = {}
+    monkeypatch.setattr(leads_router, "is_webhook_configured", lambda _kind: True)
+
+    async def allow_rate_limited_test(_db, *_args, **_kwargs):
+        return None
+
+    async def capture_webhook(kind, payload):
+        captured["kind"] = kind
+        captured["payload"] = payload
+        return True
+
+    async def accept_locations(_selections):
+        return None
+
+    monkeypatch.setattr(leads_router, "enforce_rate_limit", allow_rate_limited_test)
+    monkeypatch.setattr(leads_router, "trigger_webhook", capture_webhook)
+    monkeypatch.setattr(leads_router, "validate_location_selections", accept_locations)
+    monkeypatch.setenv("PUBLIC_BACKEND_URL", "https://backend.example")
+    request = leads_router.LeadsGenerateRequest(
+        leadSource="google_maps",
+        countries=["India"],
+        states=["Telangana"],
+        cities=["Hyderabad"],
+        locationSelections=[{
+            "countryCode": "IN",
+            "countryName": "India",
+            "regionCode": "TG",
+            "regionName": "Telangana",
+            "cityId": 1269843,
+            "cityName": "Hyderabad",
+        }],
+    )
+    asyncio.run(leads_router.generate_leads(request, {"id": "user-1", "customer_id": "customer-1"}, FakeDatabase()))
+
+    assert captured["kind"] == "leads"
+    assert captured["payload"]["countries"] == ["India"]
+    assert captured["payload"]["states"] == ["Telangana"]
+    assert captured["payload"]["cities"] == ["Hyderabad"]
+    assert captured["payload"]["locationSelections"][0]["countryCode"] == "IN"

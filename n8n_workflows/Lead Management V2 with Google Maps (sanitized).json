@@ -1,0 +1,2447 @@
+{
+  "name": "Lead Management V2 with Google Maps",
+  "nodes": [
+    {
+      "parameters": {
+        "jsCode": "const requestId = $('Parse ICP Payload').first().json.request_id;\nconst leadScore = $json['Lead Score'];\nconst leadName = $json['Contact Name'] || 'Unknown';\nconst company = $json['Company Name'] || 'Unknown';\n\nreturn [{\n  json: {\n    request_id: requestId,\n    status: 'low_score',\n    reason: `Lead '${leadName}' from '${company}' scored only ${leadScore}/100. Does not meet ICP threshold of 50.`,\n    lead_score: leadScore,\n    contact_name: leadName,\n    company_name: company,\n    message: 'This lead does not qualify. Please adjust your criteria or filters and try again.'\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        8496,
+        4768
+      ],
+      "id": "467fc636-7d32-42ab-9eea-e2902d82f41e",
+      "name": "Code in JavaScript2"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "cond-score",
+              "leftValue": "={{ $json['Lead Score'] }}",
+              "rightValue": 50,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "4719fc23-46a1-4e14-937d-5b8c095f00f7",
+      "name": "IF: Score >= 50",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        8272,
+        4672
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const finalResult = $('Code in JavaScript1').first().json;\n\nreturn [\n  {\n    json: {\n      request_id: finalResult.request_id,\n      status: finalResult.status,\n      total_count: finalResult.total_count,\n      leads: finalResult.leads,\n    },\n  },\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        9632,
+        3024
+      ],
+      "id": "c57e18c1-6062-4bbf-909c-7fcbf5c20744",
+      "name": "Return Leads to UI"
+    },
+    {
+      "parameters": {
+        "jsCode": "const leads = $(\"Build Outreach Payload\").all().map(item => item.json);\n\nreturn [{\n  json: {\n    request_id: $(\"Parse ICP Payload\").first().json.request_id,\n    status: \"completed\",\n    total_count: leads.length,\n    leads\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        9216,
+        3024
+      ],
+      "id": "5e41a601-be08-4617-8676-3e3df7f4cf43",
+      "name": "Code in JavaScript1"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lead-management-V2",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        1984,
+        3472
+      ],
+      "id": "e0057389-78b4-4b87-9b1c-7842c95f5ea2",
+      "name": "Webhook",
+      "webhookId": "ea251c0f-1f47-4a33-a587-2c2519684bc1"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO Agent1 (\n  request_id,\n  lead_id,\n  date,\n  company_name,\n  industry,\n  company_size,\n  location,\n  contact_name,\n  designation,\n  website,\n  email,\n  linkedin,\n  icp_match,\n  lead_score,\n  priority,\n  ai_insight\n)\nVALUES (\n  $1, $2, NOW(), $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15\n)",
+        "options": {
+          "queryReplacement": "={{ $('Build Outreach Payload').item.json.request_id }}, {{ $json['Lead ID'] }}, {{ $json['Company Name'] }}, {{ $json['Industry'] }}, {{ $json['Company Size'] }}, {{ $json['Location'] }}, {{ $json['Contact Name'] }}, {{ $json['Designation'] }}, {{ $json['Website'] }}, {{ $json['Email'] }}, {{ $json['LinkedIn'] }}, {{ $json['ICP Match'] }}, {{ $json['Lead Score'] }}, {{ $json['Priority'] }}, {{ $json['AI Insight'] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.1,
+      "position": [
+        9008,
+        3024
+      ],
+      "id": "b31111d2-2034-44bc-a389-d154be4efc75",
+      "name": "Insert Leads into Agent1"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://n8n-smady-adgtdkg5hvacf7fs.canadacentral-01.azurewebsites.net/webhook/crm-agent",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"event_type\": \"{{$json.event_type}}\",\n  \"agent_source\": \"{{$json.agent_source}}\",\n  \"lead_id\": \"{{$json.lead_id}}\",\n  \"data\": {\n    \"email\": \"{{$json.data.email}}\",\n    \"company\": \"{{$json.data.company}}\",\n    \"contact_name\": \"{{$json.data.contact_name}}\",\n    \"designation\": \"{{$json.data.designation}}\",\n    \"industry\": \"{{$json.data.industry}}\",\n    \"website\": \"{{$json.data.website}}\",\n    \"linkedin\": \"{{$json.data.linkedin}}\",\n    \"location\": \"{{$json.data.location}}\",\n    \"country\": \"{{$json.data.country}}\",\n    \"company_size\": \"{{$json.data.company_size}}\",\n    \"score\": \"{{$json.data.score}}\",\n    \"priority\": \"{{$json.data.priority}}\",\n    \"icp_match\": \"{{$json.data.icp_match}}\",\n    \"icp_tier\": \"{{$json.data.icp_tier}}\",\n    \"seniority\": \"{{$json.data.seniority}}\",\n    \"ai_insight\": \"{{$json.data.ai_insight}}\",\n    \"personalization_hook\": \"{{$json.data.personalization_hook}}\",\n    \"recommended_action\": \"{{$json.data.recommended_action}}\",\n    \"pain_points_matched\": \"{{$json.data.pain_points_matched}}\",\n    \"founded_year\": \"{{$json.data.founded_year}}\",\n    \"company_description\": \"{{$json.data.company_description}}\",\n    \"status\": \"{{$json.data.status}}\",\n    \"timestamp\": \"{{$json.data.timestamp}}\"\n  }\n}",
+        "options": {
+          "timeout": 900000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        8128,
+        3056
+      ],
+      "id": "8906862b-065d-485d-9cc7-60cbf2188976",
+      "name": "HTTP Request",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "{\n  \"event_type\":        \"lead_created\",\n  \"agent_source\":      \"lead_management\",\n  \"lead_id\":            \"={{$json.lead_id}}\",\n  \"data.email\":                 \"={{$json.Email}}\",\n  \"data.company\":               \"={{$json.company_name}}\",\n  \"data.contact_name\":          \"={{ $json[\\\"Contact Name\\\"] }}\",\n  \"data.designation\":           \"={{ $json[\\\"Designation\\\"] }}\",\n  \"data.industry\":              \"={{$json.Industry}}\",\n  \"data.website\":                \"={{$json.Website}}\",\n  \"data.linkedin\":               \"={{ $json[\\\"LinkedIn\\\"] }}\",\n  \"data.location\":                \"={{ $json[\\\"Location\\\"] }}\",\n  \"data.country\":                 \"={{ $json[\\\"Country\\\"] }}\",\n  \"data.company_size\":           \"={{ $json[\\\"Company Size\\\"] }}\",\n  \"data.score\":                  \"={{ $json[\\\"Lead Score\\\"] }}\",\n  \"data.priority\":                \"={{ $json[\\\"Priority\\\"] }}\",\n  \"data.icp_match\":               \"={{ $json[\\\"ICP Match\\\"] }}\",\n  \"data.icp_tier\":                \"={{$json.icp_tier}}\",\n  \"data.seniority\":               \"={{$json.seniority}}\",\n  \"data.ai_insight\":              \"={{ $json[\\\"AI Insight\\\"] }}\",\n  \"data.personalization_hook\":    \"={{$json.personalization_hook}}\",\n  \"data.recommended_action\":      \"={{$json.recommended_action}}\",\n  \"data.pain_points_matched\":     \"={{$json.pain_points_matched}}\",\n  \"data.founded_year\":            \"={{$json.founded_year}}\",\n  \"data.company_description\":     \"={{ $json[\\\"Company Description\\\"] }}\",\n  \"data.status\":                   \"Qualified\",\n  \"data.timestamp\":                \"={{$now.toISO()}}\"\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        7920,
+        3056
+      ],
+      "id": "36594c8d-addb-4ee4-a978-c6e3968d6048",
+      "name": "Edit Fields1"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1k1KrZl8vqizufTPYfj6jhhwcPje-q7d5S5F0xDn0r5k",
+          "mode": "list",
+          "cachedResultName": "AGENT 1 OUTPUT",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1k1KrZl8vqizufTPYfj6jhhwcPje-q7d5S5F0xDn0r5k/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1044612721,
+          "mode": "list",
+          "cachedResultName": "Sheet6",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1k1KrZl8vqizufTPYfj6jhhwcPje-q7d5S5F0xDn0r5k/edit#gid=1044612721"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Lead ID": "={{ $json['Lead ID'] }}",
+            "Company Name": "={{ $json['Company Name'] }}",
+            "Industry": "={{ $json['Industry'] }}",
+            "Company Size": "={{ $json['Company Size'] }}",
+            "Location": "={{ $json['Location'] }}",
+            "Contact Name": "={{ $json['Contact Name'] }}",
+            "Designation": "={{ $json['Designation'] }}",
+            "Website": "={{ $json['Website'] }}",
+            "Email": "={{ $json['Email'] }}",
+            "Phone": "={{ $json['Phone'] || $json.phone }}",
+            "LinkedIn": "={{ $json['LinkedIn'] }}",
+            "Lead Source": "={{ $json['Lead Source'] }}",
+            "ICP Match": "={{ $json['ICP Match'] }}",
+            "Lead Score": "={{ $json['Lead Score'] }}",
+            "Priority": "={{ $json['Priority'] }}",
+            "Qualification Status": "={{ $json['Qualification Status'] }}",
+            "AI Insight": "={{ $json['AI Insight'] }}",
+            "Date": "={{ $now.toISO() }}",
+            "Country": "={{ $json['Country'] }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Lead ID",
+              "displayName": "Lead ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Date",
+              "displayName": "Date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Company Name",
+              "displayName": "Company Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Industry",
+              "displayName": "Industry",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Company Size",
+              "displayName": "Company Size",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Location",
+              "displayName": "Location",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Country",
+              "displayName": "Country",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Contact Name",
+              "displayName": "Contact Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Designation",
+              "displayName": "Designation",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Website",
+              "displayName": "Website",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Email",
+              "displayName": "Email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Phone",
+              "displayName": "Phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "LinkedIn",
+              "displayName": "LinkedIn",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Lead Source",
+              "displayName": "Lead Source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "ICP Match",
+              "displayName": "ICP Match",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Lead Score",
+              "displayName": "Lead Score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Priority",
+              "displayName": "Priority",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Qualification Status",
+              "displayName": "Qualification Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "AI Insight",
+              "displayName": "AI Insight",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        8672,
+        3440
+      ],
+      "id": "16c35b2f-7f72-485a-8c4a-bbc306fbfb12",
+      "name": "Append row in sheet1"
+    },
+    {
+      "parameters": {
+        "url": "=https://api.apify.com/v2/actor-runs/{{ $('Store Run ID (City)').item.json.run_id }}/dataset/items",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer REPLACE_WITH_APIFY_TOKEN"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "e1ce0451-9dc4-46cd-bb82-35213b286916",
+      "name": "Get Leads Results (City)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        5648,
+        2208
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "cond-maxpolls-city",
+              "leftValue": "={{ $json.poll_attempts }}",
+              "rightValue": 10,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "id": "a1ae5221-4937-4e89-86ad-98271afef36b",
+      "name": "Exceeded Max Polls? (City)",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        5440,
+        2400
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "cond-succeeded-city",
+              "leftValue": "={{ $json.data.status }}",
+              "rightValue": "SUCCEEDED",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "id": "a1ad16a5-7915-4880-8dcf-fa3b0475a7b1",
+      "name": "Run Succeeded? (City)",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        5184,
+        2224
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const attempts = ($input.item.json.poll_attempts || 0) + 1;\nreturn [{ json: { ...$input.item.json, poll_attempts: attempts } }];"
+      },
+      "id": "c0fe04f5-ef47-49a9-8a6d-b7c411254980",
+      "name": "Increment Poll Counter (City)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4992,
+        2224
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://api.apify.com/v2/actor-runs/{{ $('Store Run ID (City)').item.json.run_id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer REPLACE_WITH_APIFY_TOKEN"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "828f2e1b-fb41-41cb-af0d-1d82bf020fab",
+      "name": "Check Run Status (City)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        4800,
+        2224
+      ]
+    },
+    {
+      "parameters": {
+        "amount": 40
+      },
+      "id": "729d3f6b-90b8-4eb2-a48c-acde60a619ae",
+      "name": "Wait Before Poll (City)",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        4608,
+        2224
+      ],
+      "webhookId": "wait-leads-finder-city-001"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "rid-city-1",
+              "name": "run_id",
+              "value": "={{ $json.data.id }}",
+              "type": "string"
+            },
+            {
+              "id": "rid-city-2",
+              "name": "poll_attempts",
+              "value": 0,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "1231b6b2-74d2-4c44-b88f-07bec17880de",
+      "name": "Store Run ID (City)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        4400,
+        2224
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/pipelinelabs~leads-finder-with-emails-apollo-lusha-zoominfo/runs",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Authorization",
+              "value": "Bearer REPLACE_WITH_APIFY_TOKEN"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.pipelineInput) }}",
+        "options": {}
+      },
+      "id": "85414d9b-eb1c-47a5-8479-f0885387478c",
+      "name": "Start Leads Finder (City)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        4192,
+        2224
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "cond-city-icp",
+              "leftValue": "={{ $json.has_priority_cities }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "d30b3ee1-bfa3-400f-b974-537db81ef01e",
+      "name": "IF: City-Specific ICP?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        4000,
+        2592
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst p = $('Parse ICP Payload').first().json;\n\nconst toTitleCase = (value) =>\n  value\n    .split(' ')\n    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))\n    .join(' ');\n\n// ── Industry enums (one per actor — they don't match) ───────────────────────\n\nconst PIPELINELABS_INDUSTRY_ENUM = [\n  'Accounting', 'Agriculture', 'Airlines/Aviation', 'Animation',\n  'Apparel & Fashion', 'Architecture & Planning', 'Automotive',\n  'Aviation & Aerospace', 'Banking', 'Biotechnology', 'Broadcast Media',\n  'Building Materials', 'Capital Markets', 'Chemicals', 'Civil Engineering',\n  'Commercial Real Estate', 'Computer & Network Security', 'Computer Games',\n  'Computer Hardware', 'Computer Networking', 'Computer Software',\n  'Construction', 'Consumer Electronics', 'Consumer Goods',\n  'Consumer Services', 'Defense & Space', 'Design', 'E-Learning',\n  'Education Management', 'Electrical/Electronic Manufacturing',\n  'Entertainment', 'Environmental Services', 'Events Services',\n  'Financial Services', 'Food & Beverages', 'Food Production', 'Furniture',\n  'Government Administration', 'Graphic Design',\n  'Health, Wellness & Fitness', 'Higher Education',\n  'Hospital & Health Care', 'Hospitality', 'Human Resources',\n  'Industrial Automation', 'Information Services',\n  'Information Technology & Services', 'Insurance', 'Internet',\n  'Investment Banking', 'Investment Management', 'Law Practice',\n  'Legal Services', 'Leisure, Travel & Tourism',\n  'Logistics & Supply Chain', 'Luxury Goods & Jewelry', 'Machinery',\n  'Management Consulting', 'Market Research', 'Marketing & Advertising',\n  'Mechanical or Industrial Engineering', 'Media Production',\n  'Medical Devices', 'Medical Practice', 'Mental Health Care',\n  'Mining & Metals', 'Non-Profit Organization Management', 'Oil & Energy',\n  'Online Media', 'Outsourcing/Offshoring', 'Pharmaceuticals', 'Photography',\n  'Professional Training & Coaching', 'Public Relations & Communications',\n  'Publishing', 'Real Estate', 'Recreation & Sports',\n  'Renewables & Environment', 'Research', 'Restaurants', 'Retail',\n  'Security & Investigations', 'Semiconductors', 'Staffing & Recruiting',\n  'Telecommunications', 'Transportation/Trucking/Railroad', 'Utilities',\n  'Venture Capital & Private Equity', 'Warehousing', 'Wholesale',\n  'Wine & Spirits', 'Wireless', 'Writing & Editing',\n];\n\nconst CODE_CRAFTER_INDUSTRY_ENUM = [\n  'information technology & services', 'construction', 'marketing & advertising',\n  'real estate', 'health, wellness & fitness', 'management consulting',\n  'computer software', 'internet', 'retail', 'financial services',\n  'consumer services', 'hospital & health care', 'automotive', 'restaurants',\n  'education management', 'food & beverages', 'design', 'hospitality',\n  'accounting', 'events services', 'nonprofit organization management',\n  'entertainment', 'electrical/electronic manufacturing',\n  'leisure, travel & tourism', 'professional training & coaching',\n  'transportation/trucking/railroad', 'law practice', 'apparel & fashion',\n  'architecture & planning', 'mechanical or industrial engineering',\n  'insurance', 'telecommunications', 'human resources',\n  'staffing & recruiting', 'sports', 'legal services', 'oil & energy',\n  'media production', 'machinery', 'wholesale', 'consumer goods', 'music',\n  'photography', 'medical practice', 'cosmetics', 'environmental services',\n  'graphic design', 'business supplies & equipment',\n  'renewables & environment', 'facilities services', 'publishing',\n  'food production', 'arts & crafts', 'building materials',\n  'civil engineering', 'religious institutions',\n  'public relations & communications', 'higher education', 'printing',\n  'furniture', 'mining & metals', 'logistics & supply chain', 'research',\n  'pharmaceuticals', 'individual & family services', 'medical devices',\n  'civic & social organization', 'e-learning', 'security & investigations',\n  'chemicals', 'government administration', 'online media',\n  'investment management', 'farming', 'writing & editing', 'textiles',\n  'mental health care', 'primary/secondary education', 'broadcast media',\n  'biotechnology', 'information services',\n  'international trade & development', 'motion pictures & film',\n  'consumer electronics', 'banking', 'import & export',\n  'industrial automation', 'recreational facilities & services',\n  'performing arts', 'utilities', 'sporting goods', 'fine art',\n  'airlines/aviation', 'computer & network security', 'maritime',\n  'luxury goods & jewelry', 'veterinary', 'venture capital & private equity',\n  'wine & spirits', 'plastics', 'aviation & aerospace',\n  'commercial real estate', 'computer games', 'packaging & containers',\n  'executive office', 'computer hardware', 'computer networking',\n  'market research', 'outsourcing/offshoring', 'program development',\n  'translation & localization', 'philanthropy', 'public safety',\n  'alternative medicine', 'museums & institutions', 'warehousing',\n  'defense & space', 'newspapers', 'paper & forest products',\n  'law enforcement', 'investment banking', 'government relations',\n  'fund-raising', 'think tanks', 'glass, ceramics & concrete',\n  'capital markets', 'semiconductors', 'animation',\n  'political organization', 'package/freight delivery', 'wireless',\n  'international affairs', 'public policy', 'libraries',\n  'gambling & casinos', 'railroad manufacture', 'ranching', 'military',\n  'fishery', 'supermarkets', 'dairy', 'tobacco', 'shipbuilding',\n  'judiciary', 'alternative dispute resolution', 'nanotechnology',\n  'agriculture', 'legislative office',\n];\n\n// ── Industry aliases ───────────────────────────────────────────────────────\n\nconst INDUSTRY_ALIASES = {\n  saas: 'computer software',\n  software: 'computer software',\n  tech: 'information technology & services',\n  technology: 'information technology & services',\n  it: 'information technology & services',\n  fintech: 'financial services',\n  logistics: 'logistics & supply chain',\n  'supply chain': 'logistics & supply chain',\n  trucking: 'transportation/trucking/railroad',\n  fleet: 'transportation/trucking/railroad',\n  'fleet operations': 'transportation/trucking/railroad',\n  transportation: 'transportation/trucking/railroad',\n  shipping: 'logistics & supply chain',\n  freight: 'logistics & supply chain',\n  courier: 'logistics & supply chain',\n  healthcare: 'hospital & health care',\n  'health care': 'hospital & health care',\n  ecommerce: 'internet',\n  'e-commerce': 'internet',\n  manufacturing: 'industrial automation',\n  edtech: 'e-learning',\n  ai: 'information technology & services',\n  cybersecurity: 'computer & network security',\n  security: 'computer & network security',\n};\n\nconst normalize = (value) =>\n  String(value || '')\n    .toLowerCase()\n    .replace(/[&,/-]/g, ' ')\n    .replace(/\\s+/g, ' ')\n    .trim();\n\nconst GENERIC_WORDS = new Set([\n  'services', 'service', 'management', 'solutions', 'industry', 'industries',\n  'company', 'companies', 'group', 'general', 'products', 'equipment', 'systems',\n]);\n\nfunction buildMatcher(enumArray) {\n  const entries = enumArray.map((original) => ({\n    original,\n    normalized: normalize(original),\n  }));\n\n  return function matchIndustry(term) {\n    const t = normalize(term);\n\n    const aliasTarget = INDUSTRY_ALIASES[t];\n\n    if (aliasTarget) {\n      const a = normalize(aliasTarget);\n      const aliasHit = entries.find((e) => e.normalized === a);\n      if (aliasHit) return aliasHit.original;\n    }\n\n    const exact = entries.find((e) => e.normalized === t);\n    if (exact) return exact.original;\n\n    const padded = ` ${t} `;\n\n    const partial = entries.find(\n      (e) =>\n        padded.includes(` ${e.normalized} `) ||\n        ` ${e.normalized} `.includes(padded),\n    );\n\n    if (partial) return partial.original;\n\n    return null;\n  };\n}\n\nconst matchPipelineIndustry = buildMatcher(PIPELINELABS_INDUSTRY_ENUM);\nconst matchCodeCrafterIndustry = buildMatcher(CODE_CRAFTER_INDUSTRY_ENUM);\n\n// ── Explicit UI option → canonical industry names ──────────────────────────\n\nconst UI_INDUSTRY_MAP = {\n  'construction and engineering services': ['construction', 'civil engineering'],\n  'civil infrastructure': ['civil engineering', 'construction'],\n};\n\nconst indexEnum = (arr) => new Map(arr.map((o) => [normalize(o), o]));\n\nconst pipelineIndex = indexEnum(PIPELINELABS_INDUSTRY_ENUM);\nconst codeCrafterIndex = indexEnum(CODE_CRAFTER_INDUSTRY_ENUM);\n\nconst splitList = (v) =>\n  String(v || '')\n    .split(',')\n    .map((s) => s.trim())\n    .filter(Boolean);\n\n// ── Selected industries and sub-industries ─────────────────────────────────\n\nconst seenTerms = new Set();\n\nconst requestedIndustryTerms = [\n  ...splitList(p.target_industries),\n  ...splitList(p.sub_industries),\n].filter((term) => {\n  const k = normalize(term);\n\n  if (seenTerms.has(k)) return false;\n\n  seenTerms.add(k);\n  return true;\n});\n\nconst matchedPipelineIndustries = [];\nconst matchedCodeCrafterIndustries = [];\nconst unmatchedIndustries = [];\n\nfor (const term of requestedIndustryTerms) {\n  const canonical = UI_INDUSTRY_MAP[normalize(term)];\n\n  let pl = [];\n  let cc = [];\n\n  if (canonical) {\n    pl = canonical\n      .map((c) => pipelineIndex.get(normalize(c)))\n      .filter(Boolean);\n\n    cc = canonical\n      .map((c) => codeCrafterIndex.get(normalize(c)))\n      .filter(Boolean);\n  } else {\n    const a = matchPipelineIndustry(term);\n    const b = matchCodeCrafterIndustry(term);\n\n    if (a) pl.push(a);\n    if (b) cc.push(b);\n  }\n\n  if (pl.length === 0 && cc.length > 0) {\n    pl = cc\n      .map((c) => pipelineIndex.get(normalize(c)))\n      .filter(Boolean);\n  }\n\n  if (cc.length === 0 && pl.length > 0) {\n    cc = pl\n      .map((c) => codeCrafterIndex.get(normalize(c)))\n      .filter(Boolean);\n  }\n\n  if (pl.length === 0 && cc.length === 0) {\n    unmatchedIndustries.push(term);\n  }\n\n  matchedPipelineIndustries.push(...pl);\n  matchedCodeCrafterIndustries.push(...cc);\n}\n\nlet companyIndustryIncludes = [...new Set(matchedPipelineIndustries)];\nlet codeCrafterIndustryIncludes = [...new Set(matchedCodeCrafterIndustries)];\n\n// ── Search mode ────────────────────────────────────────────────────────────\n\nconst allMapped =\n  requestedIndustryTerms.length > 0 &&\n  unmatchedIndustries.length === 0 &&\n  companyIndustryIncludes.length > 0 &&\n  codeCrafterIndustryIncludes.length > 0;\n\nconst searchMode =\n  requestedIndustryTerms.length === 0\n    ? 'none'\n    : allMapped\n      ? 'industry'\n      : 'keywords';\n\nconst KEYWORD_SYNONYMS = {\n  'day care': ['daycare', 'child care', 'childcare', 'preschool'],\n  daycare: ['day care', 'child care', 'childcare', 'preschool'],\n  'child care': ['daycare', 'day care', 'childcare', 'preschool'],\n  childcare: ['daycare', 'day care', 'child care', 'preschool'],\n};\n\nconst GENERIC_KW = new Set([\n  ...GENERIC_WORDS,\n  'and',\n  'the',\n  'of',\n  'for',\n]);\n\nconst keywordsForTerm = (term) => {\n  const base = String(term)\n    .toLowerCase()\n    .replace(/[()]/g, ' ')\n    .replace(/\\s+/g, ' ')\n    .trim();\n\n  const parts = base\n    .split(/\\s*(?:,|&|\\/|\\band\\b)\\s*/)\n    .filter(Boolean);\n\n  const out = [];\n\n  for (const part of parts) {\n    const cleaned = part\n      .split(' ')\n      .filter((w) => w && !GENERIC_KW.has(w))\n      .join(' ')\n      .trim();\n\n    if (cleaned.length >= 3) {\n      out.push(cleaned);\n      out.push(...(KEYWORD_SYNONYMS[cleaned] || []));\n    }\n  }\n\n  return out;\n};\n\nconst keywordList =\n  searchMode === 'keywords'\n    ? [...new Set(requestedIndustryTerms.flatMap(keywordsForTerm))]\n    : [];\n\nif (searchMode === 'keywords') {\n  companyIndustryIncludes = [];\n  codeCrafterIndustryIncludes = [];\n}\n\nconst industryGate = [\n  ...new Set(\n    [...companyIndustryIncludes, ...codeCrafterIndustryIncludes].map(normalize),\n  ),\n];\n\nconst industryOk =\n  searchMode === 'none' ||\n  searchMode === 'industry' ||\n  (searchMode === 'keywords' && keywordList.length > 0);\n\n// ── Job titles ─────────────────────────────────────────────────────────────\n\nconst abbreviationExpansion = {\n  ceo: ['CEO', 'Chief Executive Officer'],\n  coo: ['COO', 'Chief Operating Officer'],\n  cto: ['CTO', 'Chief Technology Officer'],\n  cfo: ['CFO', 'Chief Financial Officer'],\n  cio: ['CIO', 'Chief Information Officer'],\n  ciso: ['CISO', 'Chief Information Security Officer'],\n  cpo: ['CPO', 'Chief Product Officer'],\n  cdo: ['CDO', 'Chief Digital Officer'],\n  cmo: ['CMO', 'Chief Marketing Officer'],\n  csco: ['CSCO', 'Chief Supply Chain Officer'],\n  vp: ['VP', 'Vice President'],\n  svp: ['SVP', 'Senior Vice President'],\n  evp: ['EVP', 'Executive Vice President'],\n  gm: ['GM', 'General Manager'],\n  md: ['MD', 'Managing Director'],\n};\n\nconst rawRoles = String(p.job_titles || '')\n  .split(',')\n  .map((value) => value.trim().toLowerCase())\n  .filter(Boolean);\n\nconst titleSet = new Set();\n\nfor (const role of rawRoles) {\n  const expandedTitles = abbreviationExpansion[role];\n\n  if (expandedTitles) {\n    expandedTitles.forEach((title) => titleSet.add(title));\n  } else {\n    titleSet.add(toTitleCase(role));\n  }\n}\n\nconst contactJobTitles = [...titleSet];\n\n// ── Location (UPDATED) ──────────────────────────────────────────────────────\n\nconst splitLocationList = (value) =>\n  String(value || '')\n    .split(',')\n    .map((v) => v.trim())\n    .filter(Boolean);\n\nconst cities = splitLocationList(p.priority_cities);\nconst states = splitLocationList(p.priority_states);\n\nconst rawCountries = splitLocationList(p.priority_regions);\n\n// Global is a search scope, NOT a valid country value for PipelineLabs.\n// If Global is selected alone, leave the country restriction empty.\n// If Global and specific countries are selected, retain only specific countries.\nconst countryMap = new Map();\n\nfor (const country of rawCountries) {\n  if (country.toLowerCase() === 'global') continue;\n\n  const key = country.toLowerCase();\n\n  if (!countryMap.has(key)) {\n    countryMap.set(key, country);\n  }\n}\n\nconst countries = [...countryMap.values()];\n\n// ── Company size ───────────────────────────────────────────────────────────\n\nconst rawSizes = splitList(p.ideal_company_size);\n\nconst pipelineSizeMapping = {\n  '1-10': ['1-10'],\n  '1-20': ['1-10', '11-50'],\n  '11-20': ['11-50'],\n  '21-50': ['11-50'],\n  '11-50': ['11-50'],\n  '51-100': ['51-200'],\n  '101-200': ['51-200'],\n  '51-200': ['51-200'],\n  '50-200': ['51-200'],\n  '200-400': ['51-200', '201-500'],\n  '201-500': ['201-500'],\n  '501-1000': ['501-1000'],\n  '1001-5000': ['1001-5000'],\n  '5001-10000': ['5001-10000'],\n  '10001+': ['10001+'],\n};\n\nconst codeCrafterSizeMapping = {\n  '1-10': ['2-10'],\n  '1-20': ['2-10', '11-20'],\n  '11-20': ['11-20'],\n  '21-50': ['21-50'],\n  '11-50': ['11-20', '21-50'],\n  '51-100': ['51-100'],\n  '101-200': ['101-200'],\n  '51-200': ['51-100', '101-200'],\n  '50-200': ['51-100', '101-200'],\n  '200-400': ['201-500'],\n  '201-500': ['201-500'],\n  '501-1000': ['501-1000'],\n  '1001-5000': ['1001-2000', '2001-5000'],\n  '5001-10000': ['2001-5000'],\n  '10001+': ['10000+'],\n};\n\nconst pipelineSizeIncludes = [\n  ...new Set(rawSizes.flatMap((s) => pipelineSizeMapping[s] || [])),\n];\n\nconst codeCrafterSizeIncludes = [\n  ...new Set(rawSizes.flatMap((s) => codeCrafterSizeMapping[s] || [])),\n];\n\n// ── PipelineLabs actor input ────────────────────────────────────────────────\n\nconst pipelineInput = {\n  totalResults: 100,\n  personTitleIncludes: contactJobTitles,\n  includeTitleVariants: true,\n  roleMatchMode: 'any',\n  emailStatusIncludes: ['verified'],\n  companyIndustryIncludes,\n};\n\n// Add only non-empty location filters.\n// Global-only selections therefore produce NO country filter.\nif (countries.length > 0) {\n  pipelineInput.personLocationCountryIncludes = countries;\n}\n\nif (states.length > 0) {\n  pipelineInput.personLocationStateIncludes = states;\n}\n\nif (cities.length > 0) {\n  pipelineInput.personLocationCityIncludes = cities;\n}\n\nif (pipelineSizeIncludes.length > 0) {\n  pipelineInput.companySizeIncludes = pipelineSizeIncludes;\n}\n\nif (pipelineInput.companyIndustryIncludes.length === 0) {\n  delete pipelineInput.companyIndustryIncludes;\n}\n\nif (keywordList.length > 0) {\n  pipelineInput.companyKeywordIncludes = keywordList;\n  pipelineInput.companyKeywordMode = 'broad';\n}\n\n// ── CodeCrafter actor input ─────────────────────────────────────────────────\n\nconst codeCrafterInput = {\n  contact_job_title: contactJobTitles,\n  company_industry: codeCrafterIndustryIncludes,\n  email_status: ['validated'],\n  fetch_count: 100,\n};\n\nif (codeCrafterSizeIncludes.length > 0) {\n  codeCrafterInput.size = codeCrafterSizeIncludes;\n}\n\nif (codeCrafterInput.company_industry.length === 0) {\n  delete codeCrafterInput.company_industry;\n}\n\nif (keywordList.length > 0) {\n  codeCrafterInput.company_keywords = keywordList;\n}\n\n// CodeCrafter location values are lowercased and de-duplicated.\nconst normalizeCcLocations = (list) => [\n  ...new Set(\n    list\n      .map((v) => String(v).trim().toLowerCase())\n      .filter(Boolean),\n  ),\n];\n\n// contact_location and contact_city are mutually exclusive on this actor.\n// City takes precedence, followed by state, followed by specific country.\nif (cities.length > 0) {\n  codeCrafterInput.contact_city = cities;\n} else if (states.length > 0) {\n  codeCrafterInput.contact_location = normalizeCcLocations(states);\n} else if (countries.length > 0) {\n  codeCrafterInput.contact_location = normalizeCcLocations(countries);\n}\n\n// Remove empty location filters.\nif (\n  codeCrafterInput.contact_location &&\n  codeCrafterInput.contact_location.length === 0\n) {\n  delete codeCrafterInput.contact_location;\n}\n\nif (\n  codeCrafterInput.contact_city &&\n  codeCrafterInput.contact_city.length === 0\n) {\n  delete codeCrafterInput.contact_city;\n}\n\n// ── Final output ────────────────────────────────────────────────────────────\n\nreturn [\n  {\n    json: {\n      requestId: p.request_id || '',\n      industry: companyIndustryIncludes.join(', '),\n      location: countries.join(', '),\n      priority_cities: cities.join(', '),\n      has_priority_cities: cities.length > 0,\n      priority_states: states.join(', '),\n      job_titles: contactJobTitles.join(', '),\n      unmatched_industries: unmatchedIndustries.join(', '),\n\n      industry_ok: industryOk,\n      industry_requested: requestedIndustryTerms.join(', '),\n      industry_gate: industryGate,\n      search_mode: searchMode,\n      keyword_gate: keywordList,\n\n      pipelineInput,\n      codeCrafterInput,\n    },\n  },\n];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3104,
+        2896
+      ],
+      "id": "c0dfb6d1-8bbb-4f07-bfa6-680035f75c81",
+      "name": "Prepare Search Parameters"
+    },
+    {
+      "parameters": {
+        "jsCode": "const __in = $input.item.json;\nconst __body = __in.body ?? __in;\n\n// ── Lead source routing ────────────────────────────────────────────────────\nconst __ls = __body.leadSource;\nconst leadSourceRaw =\n  __ls == null\n    ? ''\n    : (typeof __ls === 'string' ? __ls : JSON.stringify(__ls));\n\nconst leadSource = leadSourceRaw.trim().toLowerCase();\n\n// ── Parse ICP payload ─────────────────────────────────────────────────────\nconst __icp = (() => {\n  const body = $input.item.json.body ?? $input.item.json;\n\n  // FIX: the platform/UI payload (industries, subIndustries, countries, roles,\n  // companySize) has no primary_icp, so it must use the flat-payload path.\n  // The old check only looked at body.industry / body.roles, and the old path\n  // read keys the UI never sends (industry, region, company_size).\n  const isManualTrigger =\n    !body.primary_icp && (\n      Array.isArray(body.industry) ||\n      Array.isArray(body.roles) ||\n      body.industries != null ||\n      body.targetIndustries != null ||\n      body.target_industries != null ||\n      body.subIndustries != null ||\n      body.sub_industries != null ||\n      body.countries != null ||\n      body.companySize != null\n    );\n\n  // Helper: convert supported values (string | string[]) to a clean \"a, b, c\" string\n  const toStringList = (...values) => {\n    for (const value of values) {\n      if (value == null || value === '') continue;\n\n      if (Array.isArray(value)) {\n        const joined = value\n          .flatMap((item) => (typeof item === 'string' ? [item] : []))\n          .map((item) => item.trim())\n          .filter(Boolean)\n          .join(', ');\n        if (joined) return joined;\n        continue;\n      }\n\n      if (typeof value === 'string') {\n        const t = value.trim();\n        if (t) return t;\n      }\n    }\n\n    return '';\n  };\n\n  // ── Flat-payload path (UI payload + manual test) ────────────────────────\n  if (isManualTrigger) {\n    return {\n      request_id: body.request_id || '',\n      product_name: body.product_name,\n      company_name: body.company_name,\n      positioning: '',\n      target_market: 'B2B companies looking to scale',\n      messaging: '',\n\n      primary_icp: '{}',\n      secondary_icp: '{}',\n      tertiary_icp: '{}',\n\n      // accepts the platform keys AND the old manual-test keys\n      target_industries: toStringList(\n        body.industries,\n        body.targetIndustries,\n        body.target_industries,\n        body.industry\n      ),\n\n      sub_industries: toStringList(\n        body.subIndustries,\n        body.sub_industries,\n        body.subIndustry,\n        body.sub_industry\n      ),\n\n      ideal_company_size: toStringList(\n        body.companySize,\n        body.company_size,\n        body.companySizes\n      ),\n\n      qualification_criteria: '',\n\n      priority_regions:\n        toStringList(body.countries, body.region, body.regions, body.country),\n\n      priority_cities: toStringList(body.cities, body.city),\n\n      priority_states: toStringList(body.states, body.state),\n\n      job_titles: toStringList(body.roles, body.job_titles, body.jobTitles),\n\n      pain_points: '',\n      business_goals: '',\n      business_context: body.business_context || ''\n    };\n  }\n\n  // ── Webhook path (nested primary_icp payload) ───────────────────────────\n  const analysis = body.analysis || {};\n  const primaryIcp = body.primary_icp || {};\n  const buyerPersona = body.buyer_persona || {};\n  const gtmStrategy = body.gtm_strategy || {};\n  const icpObj = body.icp || {};\n\n  const subIndustries = toStringList(\n    primaryIcp.subIndustries,\n    primaryIcp.sub_industries,\n    primaryIcp.subIndustry,\n    primaryIcp.sub_industry,\n    icpObj.subIndustries,\n    icpObj.sub_industries,\n    body.subIndustries,\n    body.sub_industries,\n    body.subIndustry,\n    body.sub_industry\n  );\n\n  return {\n    request_id: body.request_id || '',\n\n    product_name:\n      analysis.product_name ||\n      body.product_name ||\n      'Our Product',\n\n    company_name:\n      analysis.company_name ||\n      body.company_name ||\n      'Our Company',\n\n    positioning:\n      analysis.positioning ||\n      body.positioning ||\n      '',\n\n    target_market:\n      primaryIcp.icp ||\n      body.target_market ||\n      'B2B companies looking to scale',\n\n    messaging: analysis.key_messages || '',\n\n    primary_icp: JSON.stringify(primaryIcp),\n    secondary_icp: JSON.stringify(body.secondary_icp || {}),\n    tertiary_icp: JSON.stringify(body.tertiary_icp || {}),\n\n    target_industries: toStringList(\n      primaryIcp.industry,\n      primaryIcp.industries,\n      body.industries,\n      body.targetIndustries\n    ),\n\n    sub_industries: subIndustries,\n\n    ideal_company_size: toStringList(primaryIcp.company_size, body.companySize),\n    qualification_criteria: primaryIcp.qualification || '',\n\n    priority_regions:\n      toStringList(gtmStrategy.target_countries, body.countries),\n\n    priority_cities: toStringList(gtmStrategy.target_cities, body.cities),\n\n    priority_states: toStringList(gtmStrategy.target_states, body.states),\n\n    job_titles: toStringList(\n      primaryIcp.job_titles,\n      buyerPersona.roles,\n      body.roles\n    ),\n\n    pain_points: Array.isArray(buyerPersona.pain_points)\n      ? buyerPersona.pain_points.join(', ')\n      : '',\n\n    business_goals: Array.isArray(buyerPersona.business_goals)\n      ? buyerPersona.business_goals.join(', ')\n      : '',\n\n    business_context: analysis.business_context || ''\n  };\n})();\n\n// ── Final output ──────────────────────────────────────────────────────────\nreturn {\n  ...__icp,\n  leadSource,\n  leadSourceRaw\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2432,
+        3312
+      ],
+      "id": "2dbab012-2000-4928-aff4-fcadd314b1a8",
+      "name": "Parse ICP Payload"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "gpt-4.1",
+          "mode": "list",
+          "cachedResultName": "GPT-4.1"
+        },
+        "responses": {
+          "values": [
+            {
+              "content": "=You are a world-class reliable B2B lead qualification engine scoring leads for outreach prioritization.\n\n════════════════════════\nOFFERING CONTEXT\n════════════════════════\nCompany:      {{ $('Parse ICP Payload').first().json.company_name || 'B2B Enterprise Solutions' }}\nProduct:      {{ $('Parse ICP Payload').first().json.product_name || 'B2B Software / Service' }}\nPositioning:  {{ $('Parse ICP Payload').first().json.positioning || 'Efficiency & Scalability' }}\nTarget Market:{{ $('Parse ICP Payload').first().json.target_market || 'Mid-Market and Enterprise Companies' }}\n\n════════════════════════\nTARGET BUYER & ICP CRITERIA\n════════════════════════\nTarget Industries:  {{ $('Parse ICP Payload').first().json.target_industries || 'Manufacturing, Logistics, Industrial, Technology' }}\nTarget Titles:      {{ $('Parse ICP Payload').first().json.job_titles || 'CEO, COO, CFO, VP Operations, Finance Director, Supply Chain Head' }}\nPriority Regions:   {{ $('Parse ICP Payload').first().json.priority_regions || 'Canada, USA' }}\nTarget Pain Points: {{ $('Parse ICP Payload').first().json.pain_points || 'Process scaling, cost optimization, operational visibility' }}\n\n════════════════════════\nLEAD DATA (BATCHED)\n════════════════════════\n{{ $json.leads_data }}\n\n════════════════════════\nTIER CLASSIFICATION RULES\n════════════════════════\nClassify each lead into EXACTLY one of the 4 Tiers below:\n\nTIER 1: HIGH FIT (Score Range: 80–95)\n- Title: Senior Decision Maker (VP, Director, C-Suite, Head of Department).\n- Industry/Region: Matches target industries and priority regions.\n- Pain/Need: Clear alignment between their business model and our offering.\n\nTIER 2: MEDIUM FIT (Score Range: 60–79)\n- Title: Mid-level Manager, Manager, or adjacent decision-maker.\n- Industry/Region: Related industry OR secondary region, but good company profile.\n- Pain/Need: General industry fit, logical interest.\n\nTIER 3: LOW FIT (Score Range: 40–59)\n- Title: Individual Contributor, Analyst, Specialist, Consultant.\n- Industry/Region: Marginally related industry or missing key location data.\n- Pain/Need: Weak or unclear alignment.\n\nTIER 4: UNQUALIFIED (Score Range: 10–39)\n- Title: Intern, Retired, Student, or completely unrelated function (e.g., HR for a Tech tool).\n- Industry/Region: Non-commercial entity, education, government, or excluded region.\n\n════════════════════════\nFEW-SHOT EXAMPLES (CALIBRATION ANCHORS)\n════════════════════════\nExample 1 (Target: Finance/Ops in Mfg Canada):\nInput Lead: \"Finance Director at Woodbridge (500+ emp, Canada, Mfg)\"\nClassification: TIER 1 -> lead_score: 88, priority: \"High\", icp_tier: \"primary\"\nReason: Direct match on seniority (Director), industry (Manufacturing), region (Canada), and size.\n\nExample 2 (Target: Finance/Ops in Mfg Canada):\nInput Lead: \"Senior Accountant at Local Bakery (10 emp, USA, Retail)\"\nClassification: TIER 4 -> lead_score: 25, priority: \"Low\", icp_tier: \"none\"\nReason: Non-decision maker title, wrong company size, non-target industry.\n\n════════════════════════\nOUTPUT FORMAT\n════════════════════════\nReturn ONLY a valid JSON array. No markdown formatting or extra text.\n\n[\n  {\n    \"lead_index\": 0,\n    \"lead_score\": 85,\n    \"priority\": \"High\",\n    \"icp_tier\": \"primary\",\n    \"role_fit_score\": 28,\n    \"company_fit_score\": 27,\n    \"pain_point_score\": 20,\n    \"data_quality_score\": 10,\n    \"fit_reason\": \"Clear 2-sentence rationale referencing title, industry match, and target region.\",\n    \"pain_points_identified\": [\"Operational scaling\", \"Cost visibility\"],\n    \"personalization_hook\": \"Specific hook based on company scale or role scope.\",\n    \"recommended_action\": \"Direct sales outreach via Email/LinkedIn.\"\n  }\n]"
+            }
+          ]
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 2.3,
+      "position": [
+        6528,
+        2576
+      ],
+      "id": "a3000a4c-9c91-49b3-af9c-bd48d9a1c58a",
+      "name": "Message a model1"
+    },
+    {
+      "parameters": {
+        "jsCode": "const aiItems = $input.all();\n\n// ⚠️ IMPORTANT: Change 'Chunk Leads' to the exact name of your node BEFORE the AI node\nconst previousNodeName = 'Chunk Leads'; \nlet batchItems = [];\n\ntry {\n  batchItems = $(previousNodeName).all();\n} catch (e) {\n  // Fallback to current input if node name isn't matched\n  batchItems = aiItems;\n}\n\nconst result = [];\nlet icpParams = {};\n\ntry {\n  icpParams = $('Parse ICP Payload').first().json;\n} catch (e) {\n  icpParams = {};\n}\n\nfor (let batchIndex = 0; batchIndex < aiItems.length; batchIndex++) {\n  const aiItem = aiItems[batchIndex];\n  const batchItem = batchItems[batchIndex] || aiItem;\n\n  // 1. Extract raw LLM response text matching your AI node's exact output path\n  const rawText = \n    aiItem.json.output?.[0]?.content?.[0]?.text ||\n    aiItem.json.content?.[0]?.text ||\n    aiItem.json.choices?.[0]?.message?.content ||\n    aiItem.json.text ||\n    '';\n\n  // 2. Extract and parse JSON array\n  const cleaned = rawText.replace(/```json\\s*/gi, '').replace(/```\\s*/g, '').trim();\n  const jsonMatch = cleaned.match(/\\[[\\s\\S]*\\]/);\n  const jsonStr = jsonMatch ? jsonMatch[0] : '[]';\n\n  let aiResponses = [];\n  try {\n    aiResponses = JSON.parse(jsonStr);\n  } catch (e) {\n    aiResponses = [];\n  }\n\n  // 3. Extract original leads array from batch node or fallback to single lead item\n  let originalLeads = [];\n  if (Array.isArray(batchItem.json.original_items)) {\n    originalLeads = batchItem.json.original_items;\n  } else if (typeof batchItem.json.original_items === 'string') {\n    try {\n      originalLeads = JSON.parse(batchItem.json.original_items);\n    } catch (e) {\n      originalLeads = [batchItem.json];\n    }\n  } else if (batchItem.json['Contact Name'] || batchItem.json.name || batchItem.json.email) {\n    originalLeads = [batchItem.json];\n  }\n\n  // 4. Map each original lead to its corresponding AI evaluation\n  for (let i = 0; i < originalLeads.length; i++) {\n    const lead = originalLeads[i];\n    let ai = aiResponses.find(r => r.lead_index === i) || aiResponses[i];\n\n    if (!ai) {\n      ai = {\n        lead_score: 40, priority: 'Medium', icp_tier: 'unknown',\n        role_fit_score: 10, company_fit_score: 10, pain_point_score: 10, data_quality_score: 10,\n        fit_reason: 'AI scoring failed in batch processing — manual review needed.',\n        pain_points_identified: [], personalization_hook: '', recommended_action: 'Manual review required'\n      };\n    }\n\n    const icpMatch = ai.icp_tier && ai.icp_tier !== 'none' && ai.icp_tier !== 'unknown'\n      ? 'Yes (' + ai.icp_tier + ')'\n      : 'No';\n\n    result.push({\n      json: {\n        'Lead ID':              lead['Lead ID']      || lead.lead_id      || lead.email || '',\n        'Phone':                lead.phone           || '',\n        'Annual Revenue':       lead.annual_revenue  || '',\n        'Employees':            lead.employees       || lead.company_size || '',\n        'Founded Year':         lead.founded_year    || '',\n        'Funding Stage':        lead.funding_stage   || '',\n        'Total Funding':        lead.total_funding   || '',\n        'Company LinkedIn':     lead.company_linkedin|| '',\n        'Specialties':          lead.specialties     || '',\n        'Technologies':         lead.technologies    || '',\n        'Company Description':  (lead.company_description || '').substring(0, 300),\n        'Company Name':         lead['Company Name'] || lead.company_name || lead.company || 'N/A',\n        'Industry':             lead['Industry']     || lead.industry     || 'N/A',\n        'Company Size':         lead['Company Size'] || lead.company_size || 'N/A',\n        'Location':             lead['Location']     || lead.location     || 'N/A',\n        'Country':              lead['Country']      || lead.country      || 'N/A',\n        'Contact Name':         lead['Contact Name'] || lead.contact_name || lead.name || 'N/A',\n        'Designation':          lead['Designation']  || lead.job_title    || lead.title || 'N/A',\n        'Website':              lead['Website']      || '',\n        'Email':                lead['Email']        || lead.email        || '',\n        'LinkedIn':             lead['LinkedIn']     || lead.linkedin     || '',\n        'Lead Source':          'Apify Leads Finder',\n        'ICP Match':            icpMatch,\n        'Lead Score':           ai.lead_score        || 0,\n        'Priority':             ai.priority          || 'Low',\n        'Qualification Status': 'New',\n        'AI Insight':           (ai.fit_reason || '') + ' | Hook: ' + (ai.personalization_hook || '') + ' | Action: ' + (ai.recommended_action || ''),\n        'lead_id':              lead['lead_id']      || lead.email        || '',\n        'request_id':           lead['request_id']   || icpParams.request_id || '',\n        'product_name':         icpParams.product_name  || 'Our Product',\n        'company_name':         icpParams.company_name  || 'Our Company',\n        'positioning':          icpParams.positioning   || '',\n        'pain_points':          icpParams.pain_points   || '',\n        'target_market':        icpParams.target_market || '',\n        'decision_makers':      icpParams.job_titles    || '',\n        'target_locations':     icpParams.priority_regions || '',\n        'icp_tier':             ai.icp_tier          || 'unknown',\n        'pain_points_matched':  (ai.pain_points_identified || []).join(', '),\n        'personalization_hook': ai.personalization_hook  || '',\n        'recommended_action':   ai.recommended_action    || '',\n        'role_fit_score':       ai.role_fit_score        || 0,\n        'company_fit_score':    ai.company_fit_score     || 0,\n        'pain_point_score':     ai.pain_point_score      || 0,\n        'data_quality_score':   ai.data_quality_score    || 0,\n        'seniority':            lead.seniority           || '',\n        'founded_year':         lead.founded_year        || '',\n        'funding_stage':        lead.funding_stage       || '',\n        'company_description':  lead.company_description || '',\n        'country':              lead.country             || ''\n      }\n    });\n  }\n}\n\nreturn result;"
+      },
+      "id": "1e7db11a-2e2b-4806-a51f-0aef5656ea9f",
+      "name": "Parse AI Score",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6880,
+        2576
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c2a9491e-1dce-4b4c-9f24-11c9e9a0d215",
+              "name": "request_id",
+              "value": "UAE-RE-001",
+              "type": "string"
+            },
+            {
+              "id": "4271223f-8d44-4aad-8884-801a5b0f19cf",
+              "name": "industry",
+              "value": "=[\n  \"Real Estate\"\n]",
+              "type": "array"
+            },
+            {
+              "id": "c93f3f22-413a-4acd-9b71-fc5f5e8c3273",
+              "name": "roles",
+              "value": "=[\n  \"CEO\",\n  \"Managing Director\",\n  \"Owner\",\n  \"Head of Sales\",\n  \"Sales Director\"\n]",
+              "type": "array"
+            },
+            {
+              "id": "2d2853eb-e0fa-4853-8705-1b5fc0f59d94",
+              "name": "region",
+              "value": "=[\n  \"United Arab Emirates\"\n]",
+              "type": "array"
+            },
+            {
+              "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+              "name": "cities",
+              "value": "=[\n  \"Dubai\",\n  \"Sharjah\",\n  \"Abu Dhabi\",\n  \"Ras Al Khaimah\"\n]",
+              "type": "array"
+            },
+            {
+              "id": "b2c3d4e5-f6a7-8901-bcde-f12345678901",
+              "name": "company_size",
+              "value": "=",
+              "type": "array"
+            },
+            {
+              "id": "c3d4e5f6-a7b8-9012-cdef-123456789012",
+              "name": "business_context",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "9d4d3cf3-2fb8-47f7-b62f-1514e40867c3",
+              "name": "leadSource",
+              "value": "google_maps",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "ignoreConversionErrors": true
+        }
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        2048,
+        3040
+      ],
+      "id": "fc0a1f4e-6cf6-43d4-8e81-37fc7b6d2835",
+      "name": "Edit Fields"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        1792,
+        3040
+      ],
+      "id": "ec6ae5f7-ee9c-41c3-ae21-df0ba9a2298e",
+      "name": "When clicking 'Execute workflow'"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const lead = $('Format Lead Data').item.json;\n\nlet webhookData = {};\ntry {\n  webhookData = $('Webhook old').first().json || {};\n} catch(e) {\n  webhookData = {};\n}\n\nconst analysis     = webhookData.analysis     || {};\nconst primaryIcp   = webhookData.primary_icp  || {};\nconst buyerPersona = webhookData.buyer_persona || {};\nconst gtmStrategy  = webhookData.gtm_strategy  || {};\n\nconst painPoints = Array.isArray(buyerPersona.pain_points) && buyerPersona.pain_points.length > 0\n  ? buyerPersona.pain_points.join(', ')\n  : (analysis.buyer_pain || 'Scaling sales operations efficiently');\n\nreturn {\n  \"Lead ID\":              lead[\"Lead ID\"],\n  \"Company Name\":         lead[\"Company Name\"],\n  \"Industry\":             lead[\"Industry\"],\n  \"Company Size\":         lead[\"Company Size\"],\n  \"Location\":             lead[\"Location\"],\n  \"Country\":              lead[\"Country\"] || lead.country || '',\n  \"Contact Name\":         lead[\"Contact Name\"],\n  \"Designation\":          lead[\"Designation\"],\n  \"Website\":              lead[\"Website\"],\n  \"Email\":                lead[\"Email\"],\n  \"LinkedIn\":             lead[\"LinkedIn\"],\n  \"Lead Source\":          lead[\"Lead Source\"],\n  \"ICP Match\":            lead[\"ICP Match\"],\n  \"Qualification Status\": lead[\"Qualification Status\"],\n  \"lead_id\":              lead.lead_id,\n  \"request_id\":           lead.request_id,\n  \"Lead Score\":           lead[\"Lead Score\"],\n  \"Priority\":             lead[\"Priority\"],\n  \"AI Insight\":           lead[\"AI Insight\"] || '',\n  \"Phone\":                lead[\"Phone\"]               || lead.phone               || '',\n  \"Employees\":            lead[\"Employees\"]           || lead.employees           || '',\n  \"Annual Revenue\":       lead[\"Annual Revenue\"]      || lead.annual_revenue      || '',\n  \"Total Funding\":        lead[\"Total Funding\"]       || lead.total_funding       || '',\n  \"Founded Year\":         lead[\"Founded Year\"]        || lead.founded_year        || '',\n  \"Funding Stage\":        lead[\"Funding Stage\"]       || lead.funding_stage       || '',\n  \"Company LinkedIn\":     lead[\"Company LinkedIn\"]    || lead.company_linkedin    || '',\n  \"Specialties\":          lead[\"Specialties\"]         || lead.specialties         || '',\n  \"Technologies\":         lead[\"Technologies\"]        || lead.technologies        || '',\n  \"Company Description\":  lead[\"Company Description\"] || lead.company_description || '',\n  \"personalization_hook\": lead[\"personalization_hook\"] || lead.personalization_hook || '',\n  \"recommended_action\":   lead[\"recommended_action\"]  || lead.recommended_action  || '',\n  \"icp_tier\":             lead[\"icp_tier\"]            || lead.icp_tier            || '',\n  \"pain_points_matched\":  lead[\"pain_points_matched\"] || lead.pain_points_matched || '',\n  \"seniority\":            lead.seniority              || '',\n  \"product_name\":         analysis.product_name || 'Our Product',\n  \"company_name\":         analysis.company_name || 'Our Company',\n  \"positioning\":          analysis.positioning  || '',\n  \"pain_points\":          painPoints,\n  \"target_market\":        primaryIcp.icp        || 'B2B companies looking to scale',\n  \"decision_makers\":      buyerPersona.role     || 'Sales Director',\n  \"target_locations\":     Array.isArray(gtmStrategy.target_countries)\n                            ? gtmStrategy.target_countries.join(', ')\n                            : ''\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        8464,
+        3056
+      ],
+      "id": "b758cbfd-7a38-4fc7-9d91-ce428ed4272a",
+      "name": "Build Outreach Payload"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "f-1",
+              "name": "Lead ID",
+              "value": "={{ $json['Lead ID'] }}",
+              "type": "string"
+            },
+            {
+              "id": "f-2",
+              "name": "Company Name",
+              "value": "={{ $json['Company Name'] }}",
+              "type": "string"
+            },
+            {
+              "id": "f-3",
+              "name": "Industry",
+              "value": "={{ $json['Industry'] }}",
+              "type": "string"
+            },
+            {
+              "id": "f-4",
+              "name": "Company Size",
+              "value": "={{ $json['Company Size'] }}",
+              "type": "string"
+            },
+            {
+              "id": "f-5",
+              "name": "Location",
+              "value": "={{ $json['Location'] }}",
+              "type": "string"
+            },
+            {
+              "id": "f-6",
+              "name": "Contact Name",
+              "value": "={{ $json['Contact Name'] }}",
+              "type": "string"
+            },
+            {
+              "id": "f-7",
+              "name": "Designation",
+              "value": "={{ $json['Designation'] }}",
+              "type": "string"
+            },
+            {
+              "id": "f-8",
+              "name": "Website",
+              "value": "={{ $json['Website'] }}",
+              "type": "string"
+            },
+            {
+              "id": "f-9",
+              "name": "Email",
+              "value": "={{ $json['Email'] }}",
+              "type": "string"
+            },
+            {
+              "id": "f-10",
+              "name": "LinkedIn",
+              "value": "={{ $json['LinkedIn'] }}",
+              "type": "string"
+            },
+            {
+              "id": "f-11",
+              "name": "Lead Source",
+              "value": "={{ $json['Lead Source'] }}",
+              "type": "string"
+            },
+            {
+              "id": "f-12",
+              "name": "ICP Match",
+              "value": "={{ $json['ICP Match'] }}",
+              "type": "string"
+            },
+            {
+              "id": "f-13",
+              "name": "Qualification Status",
+              "value": "={{ $json['Qualification Status'] }}",
+              "type": "string"
+            },
+            {
+              "id": "f-14",
+              "name": "lead_id",
+              "value": "={{ $json.lead_id }}",
+              "type": "string"
+            },
+            {
+              "id": "f-15",
+              "name": "request_id",
+              "value": "={{ $json.request_id }}",
+              "type": "string"
+            },
+            {
+              "id": "f-16",
+              "name": "Lead Score",
+              "value": "={{ $json['Lead Score'] }}",
+              "type": "number"
+            },
+            {
+              "id": "f-17",
+              "name": "Priority",
+              "value": "={{ $json.Priority }}",
+              "type": "string"
+            },
+            {
+              "id": "f-18",
+              "name": "AI Insight",
+              "value": "={{ $json['AI Insight'] }}",
+              "type": "string"
+            },
+            {
+              "id": "f-19",
+              "name": "Phone",
+              "value": "={{ $json.phone }}",
+              "type": "string"
+            },
+            {
+              "id": "f-20",
+              "name": "Annual Revenue",
+              "value": "={{ $json.annual_revenue }}",
+              "type": "string"
+            },
+            {
+              "id": "f-21",
+              "name": "Employees",
+              "value": "={{ $json.employees }}",
+              "type": "string"
+            },
+            {
+              "id": "f-22",
+              "name": "Founded Year",
+              "value": "={{ $json.founded_year }}",
+              "type": "string"
+            },
+            {
+              "id": "f-23",
+              "name": "Funding Stage",
+              "value": "={{ $json.funding_stage }}",
+              "type": "string"
+            },
+            {
+              "id": "f-24",
+              "name": "Company LinkedIn",
+              "value": "={{ $json.company_linkedin }}",
+              "type": "string"
+            },
+            {
+              "id": "f-25",
+              "name": "Specialties",
+              "value": "={{ $json.specialties }}",
+              "type": "string"
+            },
+            {
+              "id": "f-26",
+              "name": "Technologies",
+              "value": "={{ $json.technologies }}",
+              "type": "string"
+            },
+            {
+              "id": "f-27",
+              "name": "Company Description",
+              "value": "={{ $json.company_description }}",
+              "type": "string"
+            },
+            {
+              "id": "f-28",
+              "name": "personalization_hook",
+              "value": "={{ $json.personalization_hook }}",
+              "type": "string"
+            },
+            {
+              "id": "f-29",
+              "name": "Total Funding",
+              "value": "={{ $json.total_funding }}",
+              "type": "string"
+            },
+            {
+              "id": "dd1b363b-009f-4d98-a653-7877bb97ed33",
+              "name": "Country",
+              "value": "={{ $json['Country'] }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "8311853a-8bae-4932-ad9a-603ba0351da6",
+      "name": "Format Lead Data",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        7712,
+        3056
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "cond-noresults",
+              "leftValue": "={{ $json._no_results }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "54158465-eea7-4a3a-8ba4-5f14253e619f",
+      "name": "IF: Valid Lead",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        7424,
+        3072
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst leads = [];\nconst requestId = $('Prepare Search Parameters').first().json.requestId;\nconst params = $('Prepare Search Parameters').first().json;\n\n// ── ICP from Prepare Search Parameters ──────────────────────────────\nconst normInd = (s) => String(s || '').toLowerCase().replace(/[&,/-]/g, ' ').replace(/\\s+/g, ' ').trim();\n\n// NEW: hard industry gate (normalized canonical industry names from Prepare Search Parameters)\nconst allowedIndustries = (params.industry_gate || []).map(normInd).filter(Boolean);\n// NEW: keyword gate, used when the search ran in keyword mode (industry had no actor value)\nconst keywordGate = (params.keyword_gate || []).map((k) => String(k).toLowerCase().trim()).filter(Boolean);\n// true  = keep leads whose industry field is empty/unknown (Apify already filtered upstream)\n// false = drop them too (strictest)\nconst KEEP_IF_INDUSTRY_UNKNOWN = true;\n\nconst allowedLocations  = (params.location       || '').toLowerCase().split(',').map(x => x.trim()).filter(Boolean);\nconst allowedCities     = (params.priority_cities || '').toLowerCase().split(',').map(x => x.trim()).filter(Boolean);\nconst allowedRoles      = (params.job_titles     || '').toLowerCase().split(',').map(x => x.trim()).filter(Boolean);\n\n// ── Free / personal email providers (merged: microworlds + pipelinelabs lists) ──\nconst freeProviders = [\n  'gmail.com','yahoo.com','hotmail.com','outlook.com','icloud.com',\n  'live.com','msn.com','yahoo.co.uk','yahoo.co.in','comcast.net','rr.com','cox.net',\n  'fuse.net','daktel.com','prodigy.net.mx','euronet.nl','sapo.pt'\n];\n\nlet droppedWrongIndustry = 0;\n\nfor (const item of items) {\n  const d = item.json;\n\n  // ── Email validation ──────────────────────────────────────────────\n  if (!d.email) continue;\n  const emailDomain = (d.email.split('@')[1] || '').toLowerCase();\n  if (freeProviders.includes(emailDomain)) continue;\n  // pipelinelabs actor flags low-confidence pattern-matched emails\n  if (d.emailStatus === 'pattern_match') continue;\n\n  // ── Name (supports microworlds: first_name/last_name/full_name, and pipelinelabs: firstName/lastName/fullName) ──\n  const fullName = d.full_name || d.fullName ||\n    ((d.first_name || d.firstName || '') + ' ' + (d.last_name || d.lastName || '')).trim() || 'N/A';\n\n  // ── Job title (both actors use 'title'; microworlds also has 'job_title') ──\n  const jobTitleRaw = d.title || d.job_title || 'N/A';\n\n  // ── Website ───────────────────────────────────────────────────────\n  let website = d.organization_website_url || d.company_website || d.company_domain || d.companyDomain || '';\n  if (website && !website.startsWith('http')) website = 'https://' + website;\n\n  // ── Location (microworlds: city/state/country, pipelinelabs: personCity/companyCity etc.) ──\n  const city    = d.city    || d.personCity    || d.companyCity    || '';\n  const state   = d.state   || d.personState   || d.companyState   || '';\n  const country = d.country || d.personCountry || d.companyCountry || '';\n  const location = [city, state].filter(Boolean).join(', ') || 'N/A';\n  const countryName = country || 'N/A';\n\n  // ── Industry (microworlds: string, pipelinelabs: companyIndustry array) ──\n  const industryRaw = d.organization_industry || d.industry || d.companyIndustry || 'N/A';\n  const industry = Array.isArray(industryRaw) ? industryRaw.join(', ') : industryRaw;\n\n  // ── Company size ──────────────────────────────────────────────────\n  const companySize = d.organization_employee_count\n    ? String(d.organization_employee_count)\n    : (d.company_size || d.companySizeRange || (d.companySize ? d.companySize + ' employees' : 'N/A'));\n\n  // ── Technologies (both actors return arrays under different keys) ──\n  const techArr = d.organization_technologies || d.company_technologies || d.technologies;\n  const techStr = Array.isArray(techArr)\n    ? techArr.slice(0, 6).join(', ')\n    : (techArr || '');\n\n  // ── Specialties (pipelinelabs only) ─────────────────────────────────\n  const specsArr = d.companySpecialties;\n  const specsStr = Array.isArray(specsArr) ? specsArr.slice(0, 4).join(', ') : (specsArr || '');\n\n  // ── AI Insight ────────────────────────────────────────────────────\n  const desc = (d.organization_short_description || d.company_description || d.companyDescription || '').substring(0, 200);\n  const aiInsight = [\n    desc    ? 'About: ' + desc    : '',\n    techStr ? 'Tech: '  + techStr : '',\n    specsStr ? 'Focus: ' + specsStr : ''\n  ].filter(Boolean).join(' | ');\n\n  // ── Research / enrichment fields ────────────────────────────────────\n  const phone = d.organization_primary_phone || d.mobile_number || '';\n\n  const employees = d.organization_employee_count\n    ? String(d.organization_employee_count)\n    : (d.company_size || d.companySizeRange || d.companySize || '');\n\n  const annualRevenueRaw = d.organization_annual_revenue || d.company_annual_revenue || d.annualRevenue || '';\n  const annualRevenue = annualRevenueRaw\n    ? (isNaN(Number(annualRevenueRaw)) ? String(annualRevenueRaw) : '$' + Number(annualRevenueRaw).toLocaleString())\n    : '';\n\n  const totalFunding = d.organization_total_funding_printed || '';\n\n  const foundedYear = d.organization_founded_year\n    ? String(d.organization_founded_year)\n    : (d.company_founded_year ? String(d.company_founded_year) : (d.foundedYear ? String(d.foundedYear) : ''));\n\n  const fundingStage = d.organization_latest_funding_stage || d.fundingStage || '';\n\n  const companyLinkedin = d.organization_linkedin_url || d.company_linkedin || d.companyLinkedinUrl || '';\n\n  // ── ICP scoring ────────────────────────────────────────────────────\n  const companyIndustry = normInd(industry);\n  const companyLocation = (location + ' ' + countryName).toLowerCase();\n  const jobTitle        = (jobTitleRaw || '').toLowerCase();\n\n  // NEW: hard industry gate. A lead outside the selected industries is dropped here\n  // and never reaches AI scoring or the UI.\n  const industryUnknown = !companyIndustry || companyIndustry === 'n a';\n  let industryMatch = true;\n\n  if (allowedIndustries.length > 0) {\n    // industry mode: lead's industry must be one of the selected industries\n    industryMatch = industryUnknown\n      ? KEEP_IF_INDUSTRY_UNKNOWN\n      : allowedIndustries.some(i => companyIndustry.includes(i));\n  } else if (keywordGate.length > 0) {\n    // keyword mode: lead's company name / industry / description must mention a keyword\n    const kwText = [\n      industry, d.organization_name, d.company_name, d.companyName,\n      d.company_description, d.organization_short_description, d.companyDescription,\n      specsStr, Array.isArray(d.keywords) ? d.keywords.join(' ') : d.keywords,\n    ].filter(v => v && v !== 'N/A').join(' ').toLowerCase();\n\n    if (kwText.trim().length < 5) {\n      industryMatch = KEEP_IF_INDUSTRY_UNKNOWN; // nothing to check against\n    } else {\n      industryMatch = keywordGate.some((kw) => {\n        const variants = [kw, kw.replace(/\\s+/g, ''), kw.replace(/\\s+/g, '-')];\n        if (variants.some((v) => kwText.includes(v))) return true;\n        const words = kw.split(' ').filter((w) => w.length >= 4);\n        return words.length > 1 && words.every((w) => kwText.includes(w));\n      });\n    }\n  }\n\n  if (!industryMatch) { droppedWrongIndustry++; continue; }\n\n  const locationMatch =\n    (allowedCities.length > 0   && allowedCities.some(c => c && companyLocation.includes(c)))   ||\n    (allowedLocations.length > 0 && allowedLocations.some(l => l && companyLocation.includes(l)));\n  const roleMatch = allowedRoles.length === 0 ||\n    allowedRoles.some(r => r && jobTitle.includes(r));\n\n  let score = 0;\n  if (industryMatch) score++;\n  if (locationMatch) score++;\n  if (roleMatch)     score++;\n\n  let icpMatch = 'No Match';\n  if (score === 3)      icpMatch = 'Primary';\n  else if (score === 2) icpMatch = 'Secondary';\n  else if (score === 1) icpMatch = 'Tertiary';\n\n  if (score === 0) continue;\n\n  // ── Output ────────────────────────────────────────────────────────\n  leads.push({\n    // Display (Google Sheets)\n    'Lead ID':              d.email,\n    'Company Name':         d.organization_name || d.company_name || d.companyName || 'N/A',\n    'Industry':             industry,\n    'Company Size':         companySize,\n    'Location':             location,\n    'Country':              countryName,\n    'Contact Name':         fullName,\n    'Designation':          jobTitleRaw,\n    'Website':              website       || 'N/A',\n    'Email':                d.email,\n    'LinkedIn':             d.linkedin_url || d.linkedin || d.linkedinUrl || 'N/A',\n    'Lead Source':          'Apify Leads Finder',\n    'ICP Match':            icpMatch,\n    'Lead Score':           null,\n    'Priority':             'Pending',\n    'Qualification Status': 'New',\n    'AI Insight':           aiInsight,\n    'lead_id':              d.email,\n    'request_id':           requestId,\n\n    // snake_case for AI prompt + downstream\n    contact_name:           fullName,\n    job_title:              jobTitleRaw,\n    company_name:           d.organization_name || d.company_name || d.companyName || 'N/A',\n    company_size:           companySize,\n    industry:               industry,\n    location:               location,\n    country:                countryName,\n    email:                  d.email,\n    linkedin:               d.linkedin_url || d.linkedin || d.linkedinUrl || 'N/A',\n    email_status:           d.emailStatus || 'verified',\n\n    // Research / enrichment\n    phone:                  phone,\n    employees:              employees,\n    annual_revenue:         annualRevenue,\n    total_funding:          totalFunding,\n    founded_year:           foundedYear,\n    funding_stage:          fundingStage,\n    company_linkedin:       companyLinkedin,\n    specialties:            specsStr,\n    technologies:           techStr,\n    seniority:              d.seniority_level || d.seniority || '',\n    company_description:    d.organization_short_description || d.company_description || d.companyDescription || ''\n  });\n}\n\nconsole.log('[IndustryGate] mode=' + (params.search_mode || 'n/a') + ' gate=' + JSON.stringify(allowedIndustries) + ' keywords=' + JSON.stringify(keywordGate) +\n  ' | input=' + items.length + ' | kept=' + leads.length +\n  ' | droppedWrongIndustry=' + droppedWrongIndustry);\n\nif (leads.length === 0) {\n  return [{ json: { _no_results: true, request_id: requestId } }];\n}\n\nreturn leads.map(lead => ({ json: lead }));"
+      },
+      "id": "6395a9ea-3ad8-432c-92dc-0b43d4e7f771",
+      "name": "Filter & Clean Leads",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6000,
+        2576
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://api.apify.com/v2/actor-runs/{{ $('Store Run ID').item.json.run_id }}/dataset/items",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer REPLACE_WITH_APIFY_TOKEN"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "33691a55-a5d3-4b5e-a88a-39f65c3ffeb3",
+      "name": "Get Leads Results",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        5584,
+        3040
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "cond-maxpolls",
+              "leftValue": "={{ $json.poll_attempts }}",
+              "rightValue": 10,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "id": "64a064eb-263d-40ad-b3d1-8e8d31b01872",
+      "name": "Exceeded Max Polls?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        5264,
+        3200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "cond-succeeded",
+              "leftValue": "={{ $json.data.status }}",
+              "rightValue": "SUCCEEDED",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "id": "9d79572c-77f1-4ad8-80c8-39ecb48e6832",
+      "name": "Run Succeeded?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        5312,
+        3056
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const attempts = ($input.item.json.poll_attempts || 0) + 1;\nreturn [{ json: { ...$input.item.json, poll_attempts: attempts } }];"
+      },
+      "id": "1655f087-e434-4830-acf8-c1b0e8711dd0",
+      "name": "Increment Poll Counter",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5120,
+        3056
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://api.apify.com/v2/actor-runs/{{ $('Store Run ID').item.json.run_id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer REPLACE_WITH_APIFY_TOKEN"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "bf4c5cf3-2508-407d-a1e1-62dd2ded5427",
+      "name": "Check Run Status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        4928,
+        3056
+      ]
+    },
+    {
+      "parameters": {
+        "amount": 40
+      },
+      "id": "bb862bff-8a89-47a3-a97c-2ee803b65a5a",
+      "name": "Wait Before Poll",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        4720,
+        3056
+      ],
+      "webhookId": "wait-leads-finder-001"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "rid-1",
+              "name": "run_id",
+              "value": "={{ $json.data.id }}",
+              "type": "string"
+            },
+            {
+              "id": "rid-2",
+              "name": "poll_attempts",
+              "value": 0,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "e4d3c8a1-bf35-44b0-86d5-008f0b848412",
+      "name": "Store Run ID",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        4512,
+        3056
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/code_crafter~leads-finder/runs",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Authorization",
+              "value": "Bearer REPLACE_WITH_APIFY_TOKEN"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.codeCrafterInput) }}",
+        "options": {}
+      },
+      "id": "517b1771-4a71-48c7-a6e8-2a39c51ebefb",
+      "name": "Start Leads Finder",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        4304,
+        3056
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const batchSize = 15; // 10 is the sweet spot for GPT-4 speed vs. accuracy\nconst items = $input.all();\nconst batches = [];\n\nfor (let i = 0; i < items.length; i += batchSize) {\n  const batchItems = items.slice(i, i + batchSize);\n  \n  // Create a lightweight version of the lead for the LLM to read (saves tokens)\n  const leadsForLLM = batchItems.map((item, index) => ({\n    lead_index: index,\n    name: item.json.contact_name,\n    job_title: item.json.job_title,\n    seniority: item.json.seniority,\n    company: item.json.company_name,\n    industry: item.json.industry,\n    company_size: item.json.company_size,\n    location: item.json.location,\n    country: item.json.country,\n    technologies: item.json.technologies,\n    company_description: item.json.company_description\n  }));\n\n  batches.push({\n    json: {\n      batch_id: i,\n      leads_data: JSON.stringify(leadsForLLM, null, 2),\n      original_items: batchItems.map(item => item.json) // Keep full data for the end\n    }\n  });\n}\n\nreturn batches;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6256,
+        2576
+      ],
+      "id": "aba490ef-0a22-4096-95ed-a9c52505a240",
+      "name": "Chunk Leads"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://smady.onrender.com/api/leads/callback",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-Callback-Secret",
+              "value": "REPLACE_WITH_SMADY_CALLBACK_SECRET"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { \"request_id\": $json.request_id, \"status\": \"success\", \"leads\": $items().map(item => item.json), \"total_count\": $items().length } }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        9440,
+        3024
+      ],
+      "id": "83b1b8fd-82dd-4b98-a516-f60e2b145650",
+      "name": "Notify Bridge - Lead Gen Complete1"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "\nconst item = $input.item;\nconst data = item.json;\n\n// Safely normalize input values to text\nfunction toText(value) {\n  if (Array.isArray(value)) return value.join(\" \");\n  if (value && typeof value === \"object\") {\n    return JSON.stringify(value);\n  }\n  return String(value ?? \"\");\n}\n\nconst industry = toText(data.industry).toLowerCase();\nconst context = toText(data.business_context).toLowerCase();\nconst titles = toText(data.job_titles).toLowerCase();\nconst combined = `${industry} ${context} ${titles}`;\n\n// Technical product/service indicators\nconst technicalKeywords = [\n  \"software\", \"saas\", \"artificial intelligence\", \" ai \",\n  \"machine learning\", \"cloud computing\", \"cybersecurity\",\n  \"it services\", \"information technology\", \"devops\",\n  \"data analytics\", \"technology\", \"tech company\",\n  \"software development\", \"api platform\", \"digital transformation\"\n];\n\n// Business categories commonly suitable for Google Maps discovery\nconst nonTechnicalKeywords = [\n  \"real estate\", \"property management\", \"real estate agency\",\n  \"manufacturing\", \"manufacturer\", \"wheelchair\",\n  \"hospitality\", \"hotel\", \"restaurant\", \"retail\",\n  \"banking\", \"finance\", \"healthcare\", \"clinic\",\n  \"immigration\", \"consulting\", \"construction\",\n  \"logistics\", \"supplier\", \"distributor\", \"law firm\"\n];\n\nconst technicalScore = technicalKeywords.reduce(\n  (score, keyword) => score + (combined.includes(keyword) ? 1 : 0),\n  0\n);\n\nconst nonTechnicalScore = nonTechnicalKeywords.reduce(\n  (score, keyword) => score + (combined.includes(keyword) ? 1 : 0),\n  0\n);\n\n// Default to non-technical for ordinary business categories.\n// Use technical routing only when technical signals are stronger.\nlet offerType;\n\nif (technicalScore > nonTechnicalScore) {\n  offerType = \"technical\";\n} else {\n  offerType = \"non_technical\";\n}\n\n// Explicitly classify common business ICPs as non-technical.\nconst businessIndustryKeywords = [\n  \"real estate\", \"manufacturing\", \"hospitality\",\n  \"retail\", \"banking\", \"finance\", \"healthcare\",\n  \"construction\", \"logistics\", \"immigration\"\n];\n\nif (\n  businessIndustryKeywords.some(keyword => industry.includes(keyword)) &&\n  technicalScore === 0\n) {\n  offerType = \"non_technical\";\n}\n\n// Preserve all incoming fields and add classification results.\nreturn {\n  json: {\n    ...data,\n    offerType,\n    isTechnical: offerType === \"technical\",\n    isNonTechnical: offerType === \"non_technical\",\n    classification: {\n      technicalScore,\n      nonTechnicalScore,\n      matchedIndustry: industry,\n      decision: offerType === \"technical\"\n        ? \"Route to technical lead sourcing\"\n        : \"Route to Google Maps business sourcing\"\n    }\n  }\n};\n"
+      },
+      "id": "2462c201-beec-4cc7-84f8-4b7e30f240ef",
+      "name": "Classify Offer Type",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3312,
+        2880
+      ],
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "cond-tech",
+              "leftValue": "={{ $json.is_technical }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "52597194-72c9-4c18-9eb1-913088522858",
+      "name": "IF: Technical Product?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        2784,
+        4528
+      ],
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "jsCode": "\n// Node: Prepare Google Maps Params\n// Mode: Run Once for All Items\n//\n// Purpose:\n// 1. Build Google Maps searches from the current ICP.\n// 2. Treat Global as unrestricted geography, never as a country.\n// 3. If Global + specific countries are selected, use specific countries only.\n// 4. Preserve country targeting when cities are selected.\n// 5. Support multiple countries through country-specific queries.\n// 6. Never silently default to Canada or the United States.\n// 7. Apify authentication is configured in the HTTP Request node,\n//    NOT hardcoded in this Code node.\n\nconst CFG = {\n  MAX_QUERIES: 6,\n  ITEMS_PER_QUERY: 50,\n  MAX_ITEMS_CAP: 150,\n  MAX_RUN_SECONDS: 240,\n  FIND_EMAILS: true,\n};\n\nconst parsed = $('Parse ICP Payload').first().json;\n\n// --------------------------------------------------\n// Read original webhook payload\n// --------------------------------------------------\n\nlet body = {};\n\ntry {\n  const webhook = $('Webhook').first().json;\n  body = webhook?.body ?? webhook ?? {};\n} catch (error) {\n  body = {};\n}\n\n// --------------------------------------------------\n// Utility functions\n// --------------------------------------------------\n\nconst toList = (value) => {\n  if (value == null) return [];\n\n  if (Array.isArray(value)) {\n    return value.flatMap(toList);\n  }\n\n  if (typeof value === 'object') {\n    return [];\n  }\n\n  return String(value)\n    .split(/[,;|\\n]/)\n    .map(value => value.trim())\n    .filter(Boolean);\n};\n\nconst uniq = (items) => {\n  const seen = new Set();\n\n  return items.filter(item => {\n    const key = String(item).toLowerCase();\n\n    if (seen.has(key)) return false;\n\n    seen.add(key);\n    return true;\n  });\n};\n\nconst pick = (...values) => uniq(values.flatMap(toList));\n\nconst normKey = (value) =>\n  String(value)\n    .toLowerCase()\n    .replace(/[^a-z0-9. ]/g, ' ')\n    .replace(/\\s+/g, ' ')\n    .trim();\n\n// --------------------------------------------------\n// Read ICP fields\n// --------------------------------------------------\n\nconst pi = body.primary_icp || {};\nconst icpObj = body.icp || {};\n\nconst subIndustries = pick(\n  pi.subIndustries,\n  pi.sub_industries,\n  pi.subIndustry,\n  pi.sub_industry,\n  body.subIndustries,\n  body.sub_industries,\n  icpObj.subIndustries,\n  icpObj.sub_industries,\n  parsed.sub_industries\n);\n\nconst industries = pick(\n  pi.industries,\n  pi.industry,\n  pi.targetIndustries,\n  body.industries,\n  body.industry,\n  body.targetIndustries,\n  body.target_industries,\n  parsed.target_industries\n);\n\nconst rawCountries = pick(\n  parsed.priority_regions,\n  body.countries,\n  pi.countries\n);\n\nconst cities = pick(\n  parsed.priority_cities,\n  body.cities,\n  pi.cities\n);\n\nconst states = pick(parsed.priority_states, body.states, pi.states);\nconst rawLocationSelections = Array.isArray(body.locationSelections) ? body.locationSelections : [];\n\n// --------------------------------------------------\n// Country normalization\n// --------------------------------------------------\n\nconst COUNTRIES = [\n  ['India', 'in', ['india', 'bharat']],\n  ['United Arab Emirates', 'ae', [\n    'united arab emirates', 'uae', 'u.a.e'\n  ]],\n  ['Canada', 'ca', ['canada']],\n  ['United States', 'us', [\n    'united states',\n    'united states of america',\n    'usa',\n    'u.s.a',\n    'us',\n    'america'\n  ]],\n  ['United Kingdom', 'gb', [\n    'united kingdom',\n    'uk',\n    'u.k',\n    'great britain',\n    'england',\n    'scotland',\n    'wales'\n  ]],\n  ['Australia', 'au', ['australia']],\n  ['New Zealand', 'nz', ['new zealand']],\n  ['Singapore', 'sg', ['singapore']],\n  ['Saudi Arabia', 'sa', ['saudi arabia', 'ksa']],\n  ['Qatar', 'qa', ['qatar']],\n  ['Kuwait', 'kw', ['kuwait']],\n  ['Oman', 'om', ['oman']],\n  ['Bahrain', 'bh', ['bahrain']],\n  ['Germany', 'de', ['germany']],\n  ['France', 'fr', ['france']],\n  ['Netherlands', 'nl', ['netherlands', 'holland']],\n  ['Ireland', 'ie', ['ireland']],\n  ['Italy', 'it', ['italy']],\n  ['Spain', 'es', ['spain']],\n  ['Turkey', 'tr', ['turkey', 'turkiye']],\n  ['South Africa', 'za', ['south africa']],\n  ['Nigeria', 'ng', ['nigeria']],\n  ['Kenya', 'ke', ['kenya']],\n  ['Egypt', 'eg', ['egypt']],\n  ['Pakistan', 'pk', ['pakistan']],\n  ['Bangladesh', 'bd', ['bangladesh']],\n  ['Sri Lanka', 'lk', ['sri lanka']],\n  ['Nepal', 'np', ['nepal']],\n  ['Malaysia', 'my', ['malaysia']],\n  ['Indonesia', 'id', ['indonesia']],\n  ['Philippines', 'ph', ['philippines']],\n  ['Thailand', 'th', ['thailand']],\n  ['Vietnam', 'vn', ['vietnam', 'viet nam']],\n  ['Mexico', 'mx', ['mexico']],\n  ['Brazil', 'br', ['brazil']],\n];\n\nconst findCountry = (name) => {\n  const key = normKey(name);\n\n  return COUNTRIES.find(([countryName, code, aliases]) =>\n    normKey(countryName) === key ||\n    aliases.some(alias => normKey(alias) === key)\n  ) || null;\n};\n\n// --------------------------------------------------\n// Global handling\n// --------------------------------------------------\n\nconst hasGlobal = rawCountries.some(\n  country => normKey(country) === 'global'\n);\n\nconst specificCountries = rawCountries.filter(\n  country => normKey(country) !== 'global'\n);\n\n// Global + UAE = UAE only.\n// Global alone = unrestricted geography.\nconst countries = specificCountries.length\n  ? specificCountries\n  : [];\n\n// --------------------------------------------------\n// Country validation. New UI payloads include country ISO codes in structured\n// location selections; retain the legacy country-name mapping for old callers.\nconst structuredCountryRows = [...new Map(rawLocationSelections\n  .filter(row => normKey(row.countryName) !== 'global')\n  .map(row => [String(row.countryCode || '').toUpperCase(), row]))\n  .values()];\nconst usesStructuredLocations = rawLocationSelections.length > 0;\nconst resolvedCountries = usesStructuredLocations\n  ? structuredCountryRows.map(row => ({\n      original: row.countryName,\n      match: /^[A-Z]{2}$/.test(String(row.countryCode || '').toUpperCase())\n        ? [row.countryName, String(row.countryCode).toLowerCase()]\n        : null,\n    }))\n  : countries.map(country => ({ original: country, match: findCountry(country) }));\nconst unmappedCountries = resolvedCountries.filter(item => !item.match).map(item => item.original);\nconst validCountries = [...new Map(resolvedCountries.filter(item => item.match).map(item => [\n  item.match[1], { name: item.match[0], code: item.match[1] },\n])).values()];\nconst countryConfigurationInvalid = unmappedCountries.length > 0;\nconst countryCode = validCountries.length === 1 ? validCountries[0].code : null;\n// Business-type phrase builder\n// --------------------------------------------------\n\nconst SPELLING = [\n  [/\\bwheel\\s+chairs?\\b/g, 'wheelchair'],\n  [/\\bauto\\s+mobiles?\\b/g, 'automobile'],\n  [/\\bmanufactur(e|ers?)\\b/g, 'manufacturing'],\n];\n\nconst toBusinessType = (term) => {\n  let text = String(term)\n    .toLowerCase()\n    .replace(/[()]/g, ' ')\n    .replace(/\\s+/g, ' ')\n    .trim();\n\n  for (const [regex, replacement] of SPELLING) {\n    text = text.replace(regex, replacement);\n  }\n\n  const words = text.split(' ');\n\n  if (text === 'banking') return 'banks';\n\n  if (/(manufacturing|fabrication)$/.test(text)) {\n    return words.length >= 2\n      ? text.replace(/(manufacturing|fabrication)$/, 'manufacturers')\n      : 'manufacturing companies';\n  }\n\n  if (/(consultancy|consultancies|consulting|consultants?)$/.test(text)) {\n    return words.length >= 2\n      ? text.replace(\n          /(consultancy|consultancies|consulting|consultants?)$/,\n          'consultants'\n        )\n      : 'consulting firms';\n  }\n\n  if (\n    /(services?|companies|company|firms?|agenc(y|ies)|suppliers?|dealers?|distributors?|contractors?|developers?|builders?|clinics?|hospitals?|stores?|shops?|providers?|exporters?|traders?|banks?|schools?|colleges?)$/.test(text)\n  ) {\n    return text;\n  }\n\n  return text + ' companies';\n};\n\n// --------------------------------------------------\n// Build country/state/city paths from the UI's structured location selections.\nconst warnings = [];\nif (hasGlobal && specificCountries.length > 0) warnings.push('Global ignored because specific countries were selected.');\nif (unmappedCountries.length > 0) warnings.push(`Unsupported country values: ${unmappedCountries.join(', ')}. Search blocked to avoid incorrect geography.`);\nlet places = [];\nif (rawLocationSelections.length > 0) {\n  places = rawLocationSelections.map(row => {\n    if (normKey(row.countryName) === 'global' || String(row.countryCode || '').toUpperCase() === 'GLOBAL') return '';\n    return [row.cityName, row.regionName, row.countryName].filter(Boolean).join(', ');\n  }).filter((place, index, all) => all.indexOf(place) === index);\n} else if (cities.length > 0) {\n  if (validCountries.length === 1) places = cities.map(city => `${city}, ${validCountries[0].name}`);\n  else if (validCountries.length > 1) places = validCountries.flatMap(country => cities.map(city => `${city}, ${country.name}`));\n  else places = cities;\n} else if (states.length > 0 && validCountries.length > 0) {\n  places = validCountries.flatMap(country => states.map(state => `${state}, ${country.name}`));\n} else if (validCountries.length > 0) {\n  places = validCountries.map(country => country.name);\n} else {\n  // Empty selection and Global both mean unrestricted geography.\n  places = [''];\n}\nplaces = uniq(places);\nif (places.length > CFG.MAX_QUERIES) {\n  warnings.push(`Places truncated from ${places.length} to ${CFG.MAX_QUERIES}.`);\n  places = places.slice(0, CFG.MAX_QUERIES);\n}\n// Build search terms and queries\n// --------------------------------------------------\n\nconst termsAll = subIndustries.length\n  ? subIndustries\n  : industries;\n\nconst termsCap = Math.max(\n  1,\n  Math.floor(CFG.MAX_QUERIES / Math.max(1, places.length))\n);\n\nif (termsAll.length > termsCap) {\n  warnings.push(\n    `Business types truncated from ${termsAll.length} to ${termsCap}.`\n  );\n}\n\nconst terms = termsAll\n  .slice(0, termsCap)\n  .map(toBusinessType);\n\nconst queries = uniq(\n  terms.flatMap(term =>\n    places.map(place =>\n      place\n        ? `${term} in ${place}`\n        : term\n    )\n  )\n);\n\n// --------------------------------------------------\n// The actor accepts a single geolocation path in these fields. Multiple paths\n// are expanded into fully qualified search strings, which the actor also accepts.\nconst singleStructuredLocation = rawLocationSelections.length === 1 ? rawLocationSelections[0] : null;\nconst singleLocationIsGlobal = singleStructuredLocation &&\n  (normKey(singleStructuredLocation.countryName) === 'global' || String(singleStructuredLocation.countryCode || '').toUpperCase() === 'GLOBAL');\nconst actorSearchStrings = singleStructuredLocation || places.length === 1 ? terms : queries;\nconst placesPerSearch = Math.max(1, Math.min(CFG.ITEMS_PER_QUERY, Math.floor(CFG.MAX_ITEMS_CAP / Math.max(1, actorSearchStrings.length))));\n// Eligibility and validation\n// --------------------------------------------------\n\nconst eligible =\n  queries.length > 0 &&\n  !countryConfigurationInvalid;\n\nlet skipReason = '';\n\nif (termsAll.length === 0) {\n  skipReason =\n    'ICP has no sub-industries or industries to build a Google Maps search from.';\n} else if (countryConfigurationInvalid) {\n  skipReason =\n    'Search blocked because one or more selected countries could not be mapped.';\n} else if (places.length === 0) {\n  skipReason =\n    'ICP has no usable geographic scope.';\n} else if (queries.length === 0) {\n  skipReason =\n    'No Google Maps search queries could be generated.';\n}\n\n// --------------------------------------------------\n// Input keys confirmed against scrapepilot/google-maps-scraper-fast-places-contacts-leads.\nconst gmapsInput = {\n  searchStringsArray: actorSearchStrings,\n  maxCrawledPlacesPerSearch: placesPerSearch,\n  maximumLeadsEnrichmentRecords: CFG.FIND_EMAILS ? 1 : 0,\n  language: 'en',\n  proxyConfiguration: { useApifyProxy: true },\n};\nif (singleStructuredLocation && !singleLocationIsGlobal) {\n  gmapsInput.countryCode = String(singleStructuredLocation.countryCode).toLowerCase();\n  if (singleStructuredLocation.regionName) gmapsInput.state = singleStructuredLocation.regionName;\n  if (singleStructuredLocation.cityName) gmapsInput.city = singleStructuredLocation.cityName;\n} else if (!singleStructuredLocation && places.length === 1 && places[0]) {\n  gmapsInput.locationQuery = places[0];\n}\n// Return data\n// --------------------------------------------------\n\nreturn [{\n  json: {\n    _gmaps_eligible: eligible,\n\n    request_id: parsed.request_id || '',\n\n    // IMPORTANT:\n    // Apify token is deliberately not returned here.\n    // Configure authentication in the GMaps Start Run\n    // HTTP Request node using an n8n credential.\n\n    gmaps_input: gmapsInput,\n\n    gmaps_meta: {\n      terms,\n      places,\n      queries,\n      raw_countries: rawCountries,\n      countries,\n      valid_countries: validCountries,\n      country_code: countryCode,\n      warnings,\n      skip_reason: skipReason,\n    },\n\n    icp: {\n      subIndustries,\n      industries,\n      countries,\n      cities,\n    },\n  },\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4064,
+        3648
+      ],
+      "id": "2fcc673e-315d-48b2-8dc8-c22e9b5d13d8",
+      "name": "Prepare Google Maps Params"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "cond-gmaps-eligible",
+              "leftValue": "={{ $json._gmaps_eligible }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        4288,
+        3648
+      ],
+      "id": "2088bf83-6728-47c9-8ce6-ce41007413d1",
+      "name": "IF: Google Maps Eligible?"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/tTG2nKX3afTnrZXV3/runs",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.gmaps_input) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        4752,
+        3552
+      ],
+      "id": "5df1c40c-32bc-467d-8d76-371a463c1f24",
+      "name": "GMaps Start Run",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d387a137-e7e3-4dee-a171-884dfe276548",
+              "name": "run_id",
+              "value": "={{ $json.data && $json.data.id ? $json.data.id : '' }}",
+              "type": "string"
+            },
+            {
+              "id": "077d8681-d0b5-45f9-842e-fa939eb9f33e",
+              "name": "start_error",
+              "value": "={{ $json.data && $json.data.id ? '' : String((($json.error && $json.error.message) || $json.error || 'Apify run did not start')).slice(0, 300) }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        4976,
+        3552
+      ],
+      "id": "0d029db8-e0b1-45fc-b1f0-4f80dcb93501",
+      "name": "GMaps Store Run ID"
+    },
+    {
+      "parameters": {
+        "amount": 20
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        5200,
+        3552
+      ],
+      "id": "9b4a7297-386e-4070-856d-8e58363e63fd",
+      "name": "GMaps Wait Before Poll",
+      "webhookId": "a42a13f7-ca3f-46b5-9b16-801c769ce428"
+    },
+    {
+      "parameters": {
+        "url": "=https://api.apify.com/v2/actor-runs/{{ $('GMaps Store Run ID').first().json.run_id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": []
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        5424,
+        3552
+      ],
+      "id": "9e61ff50-3f14-49a4-9cff-e20a5fed3da1",
+      "name": "GMaps Check Run Status",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Node: \"GMaps Evaluate Poll\"  (Code, run once for all items)\n// Decides whether the Apify run is finished. $runIndex counts loop iterations of THIS node, so the\n// poll counter is reliable (unlike carrying a counter through an HTTP response).\nconst MAX_POLLS = 24;                   // 24 x 20s = 8 minutes, well above maxRunSeconds (240)\nconst TERMINAL = ['SUCCEEDED', 'FAILED', 'ABORTED', 'TIMED-OUT'];\n\nconst attempts = $runIndex + 1;\nconst store = $('GMaps Store Run ID').first().json;\nconst resp = $input.first().json || {};\nconst run = resp.data || {};\nconst status = run.status || null;\n\nconst errText = (e) => (e && typeof e === 'object' ? (e.message || JSON.stringify(e)) : String(e || '')).slice(0, 300);\nconst apiError = resp.error ? errText(resp.error) : '';\n\nlet terminal = false;\nlet pollError = '';\nif (store.start_error) {\n  terminal = true; pollError = 'start_failed: ' + store.start_error;\n} else if (status && TERMINAL.includes(status)) {\n  terminal = true;\n} else if (apiError && attempts >= 5) {\n  terminal = true; pollError = 'status_check_failed: ' + apiError;\n} else if (attempts >= MAX_POLLS) {\n  terminal = true; pollError = 'poll_timeout_after_' + attempts + '_checks';\n}\n\nreturn [{ json: { run_id: store.run_id || '', apify_status: status, attempts, terminal, poll_error: pollError } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5648,
+        3552
+      ],
+      "id": "40d1b116-c30e-489a-baf7-c1f0fbf1ca3f",
+      "name": "GMaps Evaluate Poll"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "cond-gmaps-finished",
+              "leftValue": "={{ $json.terminal }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        5872,
+        3552
+      ],
+      "id": "f9b01b10-e85b-4a9b-aac3-3df83a559c44",
+      "name": "GMaps Finished?"
+    },
+    {
+      "parameters": {
+        "url": "=https://api.apify.com/v2/actor-runs/{{ $('GMaps Store Run ID').first().json.run_id }}/dataset/items?clean=true",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": []
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        6096,
+        3552
+      ],
+      "id": "3732045b-21bc-459f-abe4-a96c6fa2be26",
+      "name": "GMaps Get Results",
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Node: \"Google Maps Normalize & Score\"  (Code, run once for all items)\n// 1) validates actor output  2) normalises into the existing Smady lead shape  3) de-duplicates\n// 4) scores against the ICP (business-level model, 100 pts)  5) keeps score >= 50\n// 6) always emits a status marker item (filtered out later by \"IF: Valid Lead\")\n// No contact name, job title, LinkedIn URL or company size is ever invented.\n\nconst THRESHOLD = 50;\n\nconst prep = $('Prepare Google Maps Params').first().json;\nconst icp = prep.icp || {};\nconst parsed = $('Parse ICP Payload').first().json;\nconst requestId = parsed.request_id || prep.request_id || '';\n\nlet poll = {};\ntry { poll = $('GMaps Evaluate Poll').last().json || {}; } catch (e) { poll = {}; }\n\n// ── helpers ─────────────────────────────────────────────────────────────────────────────\nconst str = (v) => (v == null ? '' : String(v).trim());\nconst num = (v) => { const n = Number(String(v == null ? '' : v).replace(/,/g, '')); return Number.isFinite(n) ? n : 0; };\nconst errText = (e) => (e && typeof e === 'object' ? (e.message || JSON.stringify(e)) : String(e || '')).slice(0, 300);\nconst lc = (s) => str(s).toLowerCase();\n\nconst FREE_MAIL = new Set(['gmail.com', 'yahoo.com', 'yahoo.co.in', 'yahoo.co.uk', 'hotmail.com', 'outlook.com', 'icloud.com', 'live.com', 'msn.com', 'aol.com', 'rediffmail.com', 'proton.me', 'protonmail.com']);\nconst AGGREGATOR_DOMAINS = new Set(['facebook.com', 'instagram.com', 'linkedin.com', 'twitter.com', 'x.com', 'youtube.com', 'wa.me', 'linktr.ee', 'google.com', 'goo.gl', 'business.site', 'sites.google.com', 'wixsite.com', 'justdial.com', 'indiamart.com', 'tradeindia.com']);\nconst EMAIL_RE = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/;\n\nconst cleanEmail = (v) => {\n  const e = str(v).replace(/^mailto:/i, '').toLowerCase();\n  return EMAIL_RE.test(e) && !/\\.(png|jpe?g|gif|svg|webp)$/i.test(e) ? e : '';\n};\nconst domainOf = (url) => lc(url).replace(/^https?:\\/\\//, '').replace(/^www\\./, '').split(/[\\/?#:]/)[0];\nconst COMPANY_SUFFIX = /\\b(pvt|private|ltd|limited|llc|llp|inc|corp|corporation|co|company|the|fzc|fze|fz|plc)\\b/g;\nconst normName = (s) => lc(s).replace(/[^a-z0-9 ]/g, ' ').replace(COMPANY_SUFFIX, ' ').replace(/\\s+/g, ' ').trim();\n\n// ── country / city tables (kept in sync with Prepare node) ─────────────────────────────\nconst COUNTRIES = [\n  ['India', 'IN', ['india', 'bharat']],\n  ['United Arab Emirates', 'AE', ['united arab emirates', 'uae', 'u.a.e', 'dubai', 'abu dhabi', 'sharjah', 'ajman', 'ras al khaimah', 'fujairah', 'umm al quwain']],\n  ['Canada', 'CA', ['canada']],\n  ['United States', 'US', ['united states', 'usa', 'u.s.a', 'america']],\n  ['United Kingdom', 'GB', ['united kingdom', 'uk', 'great britain', 'england', 'scotland', 'wales']],\n  ['Australia', 'AU', ['australia']], ['New Zealand', 'NZ', ['new zealand']], ['Singapore', 'SG', ['singapore']],\n  ['Saudi Arabia', 'SA', ['saudi arabia', 'ksa']], ['Qatar', 'QA', ['qatar']], ['Kuwait', 'KW', ['kuwait']], ['Oman', 'OM', ['oman']], ['Bahrain', 'BH', ['bahrain']],\n  ['Germany', 'DE', ['germany']], ['France', 'FR', ['france']], ['Netherlands', 'NL', ['netherlands']], ['Ireland', 'IE', ['ireland']],\n  ['Italy', 'IT', ['italy']], ['Spain', 'ES', ['spain']], ['Turkey', 'TR', ['turkey']], ['South Africa', 'ZA', ['south africa']],\n  ['Nigeria', 'NG', ['nigeria']], ['Kenya', 'KE', ['kenya']], ['Egypt', 'EG', ['egypt']], ['Pakistan', 'PK', ['pakistan']],\n  ['Bangladesh', 'BD', ['bangladesh']], ['Sri Lanka', 'LK', ['sri lanka']], ['Nepal', 'NP', ['nepal']], ['Malaysia', 'MY', ['malaysia']],\n  ['Indonesia', 'ID', ['indonesia']], ['Philippines', 'PH', ['philippines']], ['Thailand', 'TH', ['thailand']], ['Vietnam', 'VN', ['vietnam']],\n  ['Mexico', 'MX', ['mexico']], ['Brazil', 'BR', ['brazil']],\n];\nconst normKey = (s) => lc(s).replace(/[^a-z0-9. ]/g, ' ').replace(/\\s+/g, ' ').trim();\nconst findCountry = (name) => {\n  const n = normKey(name);\n  return COUNTRIES.find(([cn, , al]) => normKey(cn) === n || al.includes(n)) || null;\n};\nconst CITY_ALIASES = {\n  bengaluru: ['bangalore'], bangalore: ['bengaluru'], mumbai: ['bombay'], gurgaon: ['gurugram'], gurugram: ['gurgaon'],\n  delhi: ['new delhi'], 'new delhi': ['delhi'], kolkata: ['calcutta'], chennai: ['madras'], pune: ['poona'],\n  'ras al khaimah': ['rak'], 'abu dhabi': ['abudhabi'],\n};\n\n// ── text matching helpers ──────────────────────────────────────────────────────────────\nconst STOP = new Set(['and', 'of', 'the', 'in', 'for', 'a', 'an', 'to', 'with', 'service', 'services', 'company', 'companies', 'co', 'ltd', 'pvt', 'private', 'limited', 'inc', 'llc', 'group', 'firm', 'firms', 'business', 'businesses', 'solutions', 'solution']);\nconst ROOTS = [\n  ['manufactur', 'manufactur'], ['fabricat', 'manufactur'], ['consult', 'consult'], ['immigr', 'immigr'],\n  ['automobil', 'auto'], ['automotiv', 'auto'], ['wheelchair', 'wheelchair'], ['proper', 'property'], ['realt', 'realty'],\n  ['develop', 'develop'], ['construct', 'construct'], ['hospital', 'hospital'], ['medic', 'medical'], ['educat', 'educat'],\n  ['financ', 'financ'], ['insur', 'insur'],\n];\nconst stem = (raw) => {\n  let w = lc(raw).replace(/[^a-z0-9]/g, '');\n  if (!w) return '';\n  for (const [p, r] of ROOTS) if (w.startsWith(p)) return r;\n  if (w.length > 5 && w.endsWith('ies')) return w.slice(0, -3) + 'y';\n  if (w.length > 4 && w.endsWith('ers')) return w.slice(0, -3);\n  if (w.length > 4 && w.endsWith('ing')) return w.slice(0, -3);\n  if (w.length > 4 && w.endsWith('es')) return w.slice(0, -2);\n  if (w.length > 3 && w.endsWith('s')) return w.slice(0, -1);\n  return w;\n};\nconst spell = (s) => lc(s).replace(/wheel\\s+chairs?/g, 'wheelchair').replace(/auto\\s+mobiles?/g, 'automobile');\nconst rawWords = (s) => spell(s).split(/[^a-z0-9]+/).filter(Boolean);\nconst stemSet = (s) => new Set(rawWords(s).map(stem).filter(Boolean));\nconst contentStems = (s) => rawWords(s).map(stem).filter((x) => x && !STOP.has(x) && !STOP.has(x.replace(/s$/, '')));\n\n// role words in a business-type term and the evidence we look for on the Maps record\nconst ROLE_DEFS = {\n  manufactur: {\n    strong: ['manufactur', 'factory', 'mfg', 'mfrs', 'fabricator', 'producer', 'oem', 'assembler', 'maker'],\n    weak: ['industries', 'industrial', 'works', 'engineering', 'enterprises', 'plant'],\n    neg: ['store', 'shop', 'dealer', 'retail', 'retailer', 'distributor', 'supplier', 'wholesale', 'wholesaler', 'trader', 'trading', 'showroom', 'rental', 'rent', 'hire', 'repair', 'pharmacy', 'mart', 'emporium', 'depot', 'agency', 'agent'],\n  },\n  consult: {\n    strong: ['consult', 'advis', 'adviser', 'advisor', 'advisory', 'agent', 'agency', 'attorney', 'lawyer', 'solicitor', 'counsel', 'immigration'],\n    weak: ['services', 'service', 'associates', 'group'],\n    neg: ['school', 'college', 'university', 'university', 'restaurant', 'hotel'],\n  },\n};\nconst COMPONENT_WORDS = ['parts', 'part', 'components', 'component', 'spares', 'spare', 'accessories', 'accessory', 'ancillary', 'ancillaries'];\nconst ROLE_FACTOR = { confirmed: 1.0, likely: 0.85, unconfirmed: 0.65, conflict: 0.35, na: 1.0 };\n\n// subject -> related stems (credit for \"adjacent\" categories, e.g. medical supply for wheelchair)\nconst RELATED = {\n  wheelchair: ['mobility', 'medical', 'orthopedic', 'orthopaedic', 'rehabilitation', 'rehab', 'surgical', 'disability', 'healthcare', 'health', 'hospital'],\n  auto: ['car', 'vehicle', 'motor', 'truck', 'bike', 'scooter', 'automotive', 'automobile', 'spare', 'parts'],\n  property: ['real', 'estate', 'realty', 'housing', 'apartment', 'builder'],\n  real: ['property', 'realty', 'estate', 'housing', 'builder'],\n  immigr: ['visa', 'migration', 'citizenship', 'study', 'overseas', 'abroad'],\n  medical: ['health', 'healthcare', 'surgical', 'hospital', 'clinic', 'pharma'],\n};\n// industry -> keywords that count as an industry hit\nconst INDUSTRY_SYN = {\n  'real estate': ['real estate', 'realty', 'realtor', 'property', 'properties', 'developer', 'developers', 'builder', 'housing', 'apartment'],\n  automotive: ['auto', 'automobile', 'automotive', 'car', 'cars', 'vehicle', 'vehicles', 'truck', 'motor', 'motors', 'bike', 'scooter'],\n  automobile: ['auto', 'automobile', 'automotive', 'car', 'cars', 'vehicle', 'vehicles', 'truck', 'motor', 'motors', 'bike', 'scooter'],\n  manufacturing: ['manufactur', 'factory', 'industries', 'industrial', 'fabricat', 'plant', 'mfg', 'producer'],\n  healthcare: ['medical', 'health', 'hospital', 'clinic', 'surgical', 'orthopedic', 'orthopaedic', 'pharma', 'wheelchair', 'mobility', 'rehabilitation'],\n  'medical devices': ['medical', 'surgical', 'orthopedic', 'orthopaedic', 'wheelchair', 'mobility', 'rehabilitation', 'healthcare'],\n  'medical equipment': ['medical', 'surgical', 'orthopedic', 'orthopaedic', 'wheelchair', 'mobility', 'rehabilitation', 'healthcare'],\n  immigration: ['immigration', 'visa', 'migration', 'citizenship', 'overseas', 'abroad'],\n  finance: ['financ', 'bank', 'loan', 'invest', 'insurance', 'capital', 'wealth'],\n  hospitality: ['hotel', 'resort', 'restaurant', 'hospitality', 'lodging'],\n  retail: ['store', 'shop', 'mart', 'retail'],\n  education: ['school', 'college', 'university', 'institute', 'academy', 'training', 'coaching'],\n  technology: ['software', 'technology', 'technologies', 'tech', 'digital', 'web', 'computer', 'it services'],\n};\n\n// ── 1) split raw dataset into places / errors / malformed ───────────────────────────────\nconst raw = $input.all().map((i) => i.json);\nconst fetchErrors = [];\nconst places = [];\nlet malformed = 0;\nfor (const d of raw) {\n  if (!d || typeof d !== 'object' || Array.isArray(d)) { malformed++; continue; }\n  if (d.error && !d.name) { fetchErrors.push(errText(d.error)); continue; }\n  if (typeof d.name !== 'string' || !d.name.trim()) { if (Object.keys(d).length) malformed++; continue; }\n  places.push(d);\n}\n\n// ── 2) normalise ───────────────────────────────────────────────────────────────────────\nconst normalise = (d) => {\n  const cats = Array.isArray(d.categories) ? d.categories.map(str).filter(Boolean) : [];\n  const category = str(d.category) || cats[0] || '';\n  const emailsArr = Array.isArray(d.emails) ? d.emails : [];\n  const email = cleanEmail(d.email) || emailsArr.map(cleanEmail).find(Boolean) || '';\n  let website = str(d.website) || (d.domain ? 'https://' + str(d.domain) : '');\n  if (website && !/^https?:\\/\\//i.test(website)) website = 'https://' + website;\n  const address = str(d.address) || [d.street, d.city, d.state, d.postalCode].map(str).filter(Boolean).join(', ');\n  return {\n    name: str(d.name),\n    category,\n    categories: cats,\n    address,\n    city: str(d.city),\n    state: str(d.state),\n    countryCode: str(d.countryCode).toUpperCase(),\n    phone: str(d.phoneInternational) || str(d.phone),\n    website,\n    email,\n    rating: num(d.rating),\n    reviewCount: num(d.reviewCount),\n    googleMapsUrl: str(d.googleMapsUrl),\n    placeId: str(d.placeId) || str(d.cid),\n    status: str(d.status),\n    openStatus: str(d.openStatus),\n    searchQuery: str(d.searchQuery),\n  };\n};\nlet leads = places.map(normalise);\n\n// ── 3) de-duplicate (within Google Maps) ────────────────────────────────────────────────\nconst keysOf = (l) => {\n  const k = [];\n  if (l.placeId) k.push('id:' + l.placeId);\n  if (l.googleMapsUrl) k.push('url:' + l.googleMapsUrl);\n  if (l.email) { const dom = l.email.split('@')[1]; if (!FREE_MAIL.has(dom)) k.push('email:' + l.email); }\n  const dom = domainOf(l.website);\n  if (dom && !AGGREGATOR_DOMAINS.has(dom)) k.push('dom:' + dom);\n  const digits = l.phone.replace(/\\D/g, '');\n  if (digits.length >= 7) k.push('np:' + normName(l.name) + '|' + digits.slice(-8));\n  return k;\n};\nconst richness = (l) => (l.email ? 4 : 0) + (l.phone ? 1 : 0) + (l.website ? 1 : 0) + (l.reviewCount > 0 ? 1 : 0);\nconst kept = [];\nconst keyToIdx = new Map();\nlet duplicatesRemoved = 0;\nfor (const l of leads) {\n  const ks = keysOf(l);\n  const hit = ks.map((k) => keyToIdx.get(k)).find((i) => i !== undefined);\n  if (hit === undefined) {\n    const idx = kept.push(l) - 1;\n    ks.forEach((k) => keyToIdx.set(k, idx));\n  } else {\n    duplicatesRemoved++;\n    let a = kept[hit];\n    let b = l;\n    if (richness(b) > richness(a)) { kept[hit] = b; [a, b] = [b, a]; }\n    for (const f of ['email', 'phone', 'website', 'category', 'address', 'googleMapsUrl']) if (!a[f] && b[f]) a[f] = b[f];\n    keysOf(a).forEach((k) => keyToIdx.set(k, hit));\n  }\n}\nleads = kept;\n\n// ── 4) scoring ─────────────────────────────────────────────────────────────────────────\nconst typeTerms = (icp.subIndustries && icp.subIndustries.length) ? icp.subIndustries : (icp.industries || []);\nconst industryTerms = (icp.industries && icp.industries.length) ? icp.industries : typeTerms;\nconst icpCountries = icp.countries || [];\nconst icpCities = icp.cities || [];\nconst hasExplicitSubIndustry = !!(icp.subIndustries && icp.subIndustries.length);\n\nconst hasWord = (textWords, textStems, w) => textWords.has(w) || textStems.has(stem(w)) || [...textWords].some((x) => x.startsWith(w) && w.length >= 5);\n\nconst roleLevel = (roleKey, textWords, textStems) => {\n  const def = ROLE_DEFS[roleKey];\n  if (!def) return 'na';\n  const any = (list) => list.some((w) => hasWord(textWords, textStems, w));\n  if (any(def.strong)) return 'confirmed';\n  if (any(def.neg)) return 'conflict';\n  if (any(def.weak)) return 'likely';\n  return 'unconfirmed';\n};\n\nconst scoreLead = (l) => {\n  const text = [l.name, l.category, ...l.categories].join(' ');\n  const textWords = new Set(rawWords(text));\n  const textStems = stemSet(text);\n  const catText = [l.category, ...l.categories].join(' ');\n  const catWords = new Set(rawWords(catText));\n  const catStems = stemSet(catText);\n\n  // (a) sub-industry / business-type match  (35)\n  let bestType = { factor: 0, coverage: 0, role: 'na', term: '' };\n  for (const term of typeTerms) {\n    const stems = contentStems(term);\n    const roleStem = stems.find((s) => ROLE_DEFS[s]);\n    const subject = stems.filter((s) => !ROLE_DEFS[s]);\n    let coverage;\n    if (subject.length === 0) {\n      coverage = roleStem ? 1 : 0; // term is only a role word\n    } else {\n      const hits = subject.filter((s) => textStems.has(s)).length;\n      coverage = hits / subject.length;\n      if (coverage === 0) {\n        const rel = subject.some((s) => (RELATED[s] || []).some((r) => textStems.has(stem(r)) || textWords.has(r)));\n        if (rel) coverage = 0.3;\n      }\n    }\n    // role evidence is judged on category first (Google's own label), then name\n    let role = 'na';\n    if (roleStem) {\n      role = roleLevel(roleStem, catWords, catStems);\n      if (role === 'unconfirmed' || role === 'likely') {\n        const byName = roleLevel(roleStem, new Set(rawWords(l.name)), stemSet(l.name));\n        if (byName === 'confirmed') role = 'confirmed';\n        else if (role === 'unconfirmed' && byName === 'conflict') role = 'conflict';\n        else if (role === 'unconfirmed' && byName === 'likely') role = 'likely';\n      }\n    }\n    // a parts/components maker is related to, not the same as, the finished-product maker the ICP targets\n    const termWords = new Set(rawWords(term));\n    const compPenalty = COMPONENT_WORDS.some((w) => textWords.has(w)) && !COMPONENT_WORDS.some((w) => termWords.has(w)) ? 0.7 : 1;\n    const factor = coverage * ROLE_FACTOR[role] * compPenalty;\n    if (factor > bestType.factor || (bestType.term === '' && factor === 0)) bestType = { factor, coverage, role, term };\n  }\n  const typePts = Math.round(35 * bestType.factor * 10) / 10;\n\n  // (b) industry match (20)\n  let bestInd = 0;\n  for (const term of industryTerms) {\n    const stems = contentStems(term);\n    const direct = stems.length ? stems.filter((s) => textStems.has(s)).length / stems.length : 0;\n    const synKey = Object.keys(INDUSTRY_SYN).find((k) => normKey(term).includes(k));\n    const syn = synKey ? INDUSTRY_SYN[synKey].some((w) => hasWord(textWords, textStems, w) || lc(text).includes(w)) : false;\n    bestInd = Math.max(bestInd, direct, syn ? 0.85 : 0);\n  }\n  const industryPts = Math.round(20 * bestInd * 10) / 10;\n\n  // (c) location (15)\n  const addr = lc([l.address, l.city, l.state].join(' '));\n  const cityHit = icpCities.some((c) => [lc(c), ...(CITY_ALIASES[lc(c)] || [])].some((a) => a && addr.includes(a)));\n  const icpCountryRows = icpCountries.map(findCountry).filter(Boolean);\n  const isoOk = l.countryCode && icpCountryRows.some((r) => r[1] === l.countryCode);\n  const isoBad = l.countryCode && icpCountryRows.length > 0 && !isoOk;\n  const addrCountryHit = icpCountryRows.some((r) => r[2].some((a) => a.length >= 3 && new RegExp('\\\\b' + a.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&') + '\\\\b').test(addr)));\n  const countryHit = isoOk || addrCountryHit;\n  let locationPts;\n  let locationNote;\n  if (!icpCities.length && !icpCountryRows.length) { locationPts = 15; locationNote = 'no location constraint'; }\n  else if (!l.address && !l.city && !l.countryCode) { locationPts = 0; locationNote = 'no address'; }\n  else if (icpCities.length && cityHit) { locationPts = 15; locationNote = 'city match'; }\n  else if (icpCities.length && countryHit) { locationPts = 9; locationNote = 'country match; other city'; }\n  else if (!icpCities.length && countryHit) { locationPts = 15; locationNote = 'country match'; }\n  else if (isoBad) { locationPts = 0; locationNote = 'outside target country'; }\n  else { locationPts = icpCities.length ? 5 : 6; locationNote = 'address unverifiable; returned for in-scope search'; }\n\n  // (d) business relevance (10): operating (5) + categorised (2) + identifiable business (3)\n  const closedText = lc(l.status + ' ' + l.openStatus);\n  const permanentlyClosed = /permanent/.test(closedText) && /closed/.test(closedText);\n  const tempClosed = !permanentlyClosed && /temporar/.test(closedText) && /closed/.test(closedText);\n  let relevancePts = (permanentlyClosed ? 0 : (tempClosed ? 2 : 5)) + (l.category ? 2 : 0);\n  const nameStems = contentStems(l.name);\n  const subjectStems = new Set(typeTerms.flatMap(contentStems));\n  const companyForm = /\\b(pvt|ltd|limited|llc|llp|inc|corp|industries|enterprises|associates|group|solutions|international|exports?)\\b/i.test(l.name);\n  if (companyForm || nameStems.some((s) => subjectStems.has(s))) relevancePts += 3;\n\n  // (e) email (10), (f) phone/website (5), (g) rating/reviews (5, weak evidence)\n  let emailPts = 0;\n  if (l.email) emailPts = FREE_MAIL.has(l.email.split('@')[1]) ? 6 : 10;\n  const contactPts = (l.website ? 3 : 0) + (l.phone ? 2 : 0);\n  let ratingPts = 0;\n  if (l.rating >= 4.0 && l.reviewCount >= 10) ratingPts = 5;\n  else if (l.rating >= 3.5 && l.reviewCount >= 3) ratingPts = 3;\n  else if (l.rating > 0) ratingPts = 1;\n\n  let total = typePts + industryPts + locationPts + relevancePts + emailPts + contactPts + ratingPts;\n\n  // match quality: exact vs related vs loose\n  const matchQuality = bestType.factor >= 0.9 ? 'exact' : (bestType.factor >= 0.3 ? 'related' : 'loose');\n  // When the ICP names an explicit sub-industry, a loosely related business cannot qualify on contact data alone.\n  let capped = false;\n  if (hasExplicitSubIndustry && matchQuality === 'loose' && total > THRESHOLD - 1) { total = THRESHOLD - 1; capped = true; }\n  // Role caps: a business whose own category contradicts the targeted business model (e.g. retailer vs manufacturer)\n  // stays \"related\" no matter how complete its contact data is.\n  if (bestType.role === 'conflict' && total > 69) { total = 69; capped = true; }\n  else if (bestType.role === 'unconfirmed' && total > 84) { total = 84; capped = true; }\n  // A business outside the target country (from the actor's own countryCode) cannot qualify.\n  if (isoBad && total > THRESHOLD - 1) { total = THRESHOLD - 1; capped = true; }\n  if (permanentlyClosed) total = 0;\n  total = Math.max(0, Math.min(100, Math.round(total)));\n\n  return {\n    total, matchQuality, role: bestType.role, matchedTerm: bestType.term, capped, permanentlyClosed, locationNote,\n    breakdown: {\n      business_type: typePts, industry: industryPts, location: locationPts, relevance: relevancePts,\n      email: emailPts, phone_website: contactPts, rating_reviews: ratingPts,\n    },\n  };\n};\n\n// ── 5) build output leads in the existing Smady lead shape ─────────────────────────────\nlet belowThreshold = 0;\nlet excludedClosed = 0;\nconst qualified = [];\nfor (const l of leads) {\n  const s = scoreLead(l);\n  if (s.permanentlyClosed) { excludedClosed++; continue; }\n  if (s.total < THRESHOLD) { belowThreshold++; continue; }\n\n  const tier = s.total >= 80 ? 'primary' : (s.total >= 60 ? 'secondary' : 'tertiary');\n  const priority = s.total >= 80 ? 'High' : (s.total >= 60 ? 'Medium' : 'Low');\n  const countryRow = icpCountries.map(findCountry).filter(Boolean).find((r) => r[1] === l.countryCode)\n    || COUNTRIES.find((r) => r[1] === l.countryCode);\n  const country = countryRow ? countryRow[0] : (l.countryCode || '');\n  const leadId = l.email || ('gmaps:' + (l.placeId || normName(l.name).replace(/\\s/g, '-') + '|' + l.phone.replace(/\\D/g, '').slice(-8)));\n  const insight = [\n    'Google Maps business lead',\n    'Match: ' + s.matchQuality + (s.matchedTerm ? ' (' + s.matchedTerm + ')' : ''),\n    'Role check: ' + s.role,\n    l.category ? 'Category: ' + l.category : '',\n    'Location: ' + s.locationNote,\n    l.rating ? 'Rating ' + l.rating + ' (' + l.reviewCount + ' reviews)' : '',\n    'Score: ' + s.total + '/100',\n  ].filter(Boolean).join(' | ');\n\n  qualified.push({\n    json: {\n      'Lead ID': leadId,\n      'Company Name': l.name,\n      'Industry': l.category || 'N/A',\n      'Company Size': '',\n      'Location': l.address || '',\n      'Country': country,\n      'Contact Name': '',\n      'Designation': '',\n      'Website': l.website || '',\n      'Email': l.email,\n      'Phone': l.phone,\n      'LinkedIn': '',\n      'Lead Source': 'google_maps',\n      'ICP Match': 'Yes (' + tier + ')',\n      'Lead Score': s.total,\n      'Priority': priority,\n      'Qualification Status': 'New',\n      'AI Insight': insight,\n      'Source URL': l.googleMapsUrl,\n      'Rating': l.rating || '',\n      'Review Count': l.reviewCount || '',\n      'lead_id': leadId,\n      'request_id': requestId,\n      // snake_case fields used downstream (same names the LinkedIn path emits)\n      'product_name': parsed.product_name || 'Our Product',\n      'company_name': parsed.company_name || 'Our Company',\n      'positioning': parsed.positioning || '',\n      'pain_points': parsed.pain_points || '',\n      'target_market': parsed.target_market || '',\n      'decision_makers': parsed.job_titles || '',\n      'target_locations': parsed.priority_regions || '',\n      'icp_tier': tier,\n      'pain_points_matched': '',\n      'personalization_hook': '',\n      'recommended_action': 'Business-level lead: no named contact. Reach out via the listed email/phone or identify a decision maker.',\n      'role_fit_score': 0,\n      'company_fit_score': s.total,\n      'pain_point_score': 0,\n      'data_quality_score': s.breakdown.email + s.breakdown.phone_website,\n      'seniority': '',\n      'founded_year': '',\n      'funding_stage': '',\n      'company_description': '',\n      'phone': l.phone,\n      'employees': '',\n      'annual_revenue': '',\n      'total_funding': '',\n      'company_linkedin': '',\n      'specialties': '',\n      'technologies': '',\n      'contact_name': '',\n      'job_title': '',\n      'company_size': '',\n      'industry': l.category || '',\n      'location': l.address || '',\n      'country': country,\n      'email': l.email,\n      'linkedin': '',\n      // Google-Maps specific\n      'source': 'google_maps',\n      'lead_type': 'business',\n      'match_quality': s.matchQuality,\n      'score_breakdown': s.breakdown,\n    },\n  });\n}\n\n// ── 6) source status (always emitted) ──────────────────────────────────────────────────\nlet status = 'success';\nlet error = '';\nconst apifyStatus = poll.apify_status || null;\nif (poll.poll_error && /^start_failed/.test(poll.poll_error)) { status = 'failed'; error = poll.poll_error; }\nelse if (apifyStatus === 'FAILED' || apifyStatus === 'ABORTED') { status = places.length ? 'partial' : 'failed'; error = 'apify_run_' + apifyStatus; }\nelse if (apifyStatus === 'TIMED-OUT' || /^poll_timeout/.test(poll.poll_error || '')) { status = places.length ? 'partial' : 'timed_out'; error = apifyStatus === 'TIMED-OUT' ? 'apify_run_TIMED-OUT' : poll.poll_error; }\nelse if (/^status_check_failed/.test(poll.poll_error || '')) { status = places.length ? 'partial' : 'failed'; error = poll.poll_error; }\nelse if (fetchErrors.length && !places.length) { status = 'failed'; error = 'dataset_fetch_failed: ' + fetchErrors[0]; }\nelse if (places.length === 0 && malformed > 0) { status = 'failed'; error = 'all_records_malformed'; }\nelse if (places.length === 0) { status = 'no_results'; }\n\nconst statusObj = {\n  source: 'google_maps',\n  status,\n  error,\n  apify_run_id: poll.run_id || '',\n  apify_status: apifyStatus,\n  queries: (prep.gmaps_input && prep.gmaps_input.queries) || [],\n  location: (prep.gmaps_input && prep.gmaps_input.location) || '',\n  warnings: (prep.gmaps_meta && prep.gmaps_meta.warnings) || [],\n  places_returned: places.length,\n  malformed_skipped: malformed,\n  duplicates_removed: duplicatesRemoved,\n  excluded_closed: excludedClosed,\n  below_threshold: belowThreshold,\n  qualified: qualified.length,\n};\nconsole.log('[GoogleMaps] ' + JSON.stringify(statusObj));\n\nreturn [...qualified, { json: { _no_results: true, _gmaps_status: statusObj, request_id: requestId } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6320,
+        3552
+      ],
+      "id": "53089556-4747-4b2b-b1c8-d68983befc74",
+      "name": "Google Maps Normalize & Score"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Node: \"Google Maps Skipped\"  (Code, run once for all items)\n// Runs when the ICP cannot produce a Google Maps search. Emits only a status marker so the Merge\n// node still receives an item from this branch (the marker is filtered out by \"IF: Valid Lead\").\nconst prep = $input.first().json;\nconst status = {\n  source: 'google_maps',\n  status: 'skipped',\n  error: (prep.gmaps_meta && prep.gmaps_meta.skip_reason) || 'ICP not suitable for Google Maps',\n  queries: [],\n  places_returned: 0,\n  qualified: 0,\n};\nconsole.log('[GoogleMaps] ' + JSON.stringify(status));\nreturn [{ json: { _no_results: true, _gmaps_status: status, request_id: prep.request_id || '' } }];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4752,
+        3776
+      ],
+      "id": "a2004dfc-ffbe-423a-8239-14178599b63b",
+      "name": "Google Maps Skipped"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        7120,
+        2736
+      ],
+      "id": "12255a61-2f89-4154-b698-c9cbf12f83c1",
+      "name": "Merge Sources"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Node: \"Cross-Source Dedupe\"  (Code, run once for all items)\n// Sits after the Merge. LinkedIn leads pass through UNCHANGED (existing behaviour preserved).\n// A Google Maps lead is dropped only if it duplicates a LinkedIn lead (same company website domain /\n// email domain / company name) or an earlier Google Maps lead (same email / domain / Maps id).\nconst FREE_MAIL = new Set(['gmail.com', 'yahoo.com', 'yahoo.co.in', 'yahoo.co.uk', 'hotmail.com', 'outlook.com', 'icloud.com', 'live.com', 'msn.com', 'aol.com', 'rediffmail.com', 'proton.me', 'protonmail.com']);\nconst AGG = new Set(['facebook.com', 'instagram.com', 'linkedin.com', 'twitter.com', 'x.com', 'youtube.com', 'wa.me', 'linktr.ee', 'google.com', 'goo.gl', 'business.site', 'sites.google.com', 'wixsite.com', 'justdial.com', 'indiamart.com', 'tradeindia.com']);\nconst lc = (s) => (s == null ? '' : String(s)).trim().toLowerCase();\nconst domainOf = (u) => lc(u).replace(/^https?:\\/\\//, '').replace(/^www\\./, '').split(/[\\/?#:]/)[0];\nconst SUFFIX = /\\b(pvt|private|ltd|limited|llc|llp|inc|corp|corporation|co|company|the|fzc|fze|fz|plc)\\b/g;\nconst normName = (s) => lc(s).replace(/[^a-z0-9 ]/g, ' ').replace(SUFFIX, ' ').replace(/\\s+/g, ' ').trim();\n\nconst items = $input.all();\nconst linkedIn = [];\nconst gmaps = [];\nlet statusItem = null;\nfor (const it of items) {\n  const j = it.json || {};\n  if (j._gmaps_status) { statusItem = it; continue; }\n  if (j.source === 'google_maps') gmaps.push(it); else linkedIn.push(it);\n}\n\n// keys from LinkedIn-sourced leads\nconst liDomains = new Set();\nconst liNames = new Set();\nfor (const it of linkedIn) {\n  const j = it.json;\n  const w = domainOf(j['Website']);\n  if (w && w !== 'n/a' && !AGG.has(w)) liDomains.add(w);\n  const ed = lc(j['Email'] || j.email).split('@')[1];\n  if (ed && !FREE_MAIL.has(ed)) liDomains.add(ed);\n  const n = normName(j['Company Name']);\n  if (n.length >= 4 && n !== 'n a') liNames.add(n);\n}\n\nconst seen = new Set();\nconst keptGm = [];\nlet dupOfLinkedIn = 0;\nlet dupWithinGm = 0;\nfor (const it of gmaps) {\n  const j = it.json;\n  const dom = domainOf(j['Website']);\n  const emailDom = lc(j['Email']).split('@')[1];\n  const name = normName(j['Company Name']);\n  const isLinkedInDup =\n    (dom && liDomains.has(dom)) ||\n    (emailDom && !FREE_MAIL.has(emailDom) && liDomains.has(emailDom)) ||\n    (name.length >= 4 && liNames.has(name));\n  if (isLinkedInDup) { dupOfLinkedIn++; continue; }\n  const keys = [];\n  if (j['Source URL']) keys.push('url:' + j['Source URL']);\n  if (j['Email'] && !FREE_MAIL.has(emailDom)) keys.push('email:' + lc(j['Email']));\n  if (dom && !AGG.has(dom)) keys.push('dom:' + dom);\n  if (keys.some((k) => seen.has(k))) { dupWithinGm++; continue; }\n  keys.forEach((k) => seen.add(k));\n  keptGm.push(it);\n}\n\nif (statusItem) {\n  const s = statusItem.json._gmaps_status;\n  s.duplicates_of_linkedin = dupOfLinkedIn;\n  s.duplicates_removed = (s.duplicates_removed || 0) + dupWithinGm + dupOfLinkedIn;\n  s.qualified = keptGm.length;\n  console.log('[GoogleMaps] after cross-source dedupe: ' + JSON.stringify(s));\n}\n\nreturn [...linkedIn, ...keptGm, ...(statusItem ? [statusItem] : [])];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        7168,
+        2960
+      ],
+      "id": "53603f1e-9585-48f1-b92f-0caf9eb1426a",
+      "name": "Cross-Source Dedupe"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "f648d3c7-1980-4821-861c-862d0cc676d7",
+                    "leftValue": "={{ $json.leadSource }}",
+                    "rightValue": "linkedin",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "LinkedIn"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "60f6990a-d3b7-495a-a2b5-d5f4270a1535",
+                    "leftValue": "={{ $json.leadSource }}",
+                    "rightValue": "google_maps",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Google Maps"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "Invalid / Missing leadSource"
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        2672,
+        3296
+      ],
+      "id": "d88b8193-5d7d-4b82-8f26-3651a17e6a20",
+      "name": "Switch - Lead Source"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Reached only via the Switch fallback output (leadSource missing or not linkedin/google_maps).\nconst p = $('Parse ICP Payload').first().json;\nconst raw = p.leadSourceRaw;\nconst reason = raw === '' || raw == null ? 'Missing leadSource' : 'Invalid leadSource \"' + raw + '\"';\nreturn [{ json: {\n  request_id: p.request_id || '',\n  status: 'failed',\n  error: reason + '. Expected one of: linkedin, google_maps',\n  leads: [],\n  total_count: 0,\n} }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3264,
+        4048
+      ],
+      "id": "f03ae8c2-82f1-4c65-940d-157a5d2074f1",
+      "name": "Invalid Lead Source"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://smady.onrender.com/api/leads/callback",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-Callback-Secret",
+              "value": "REPLACE_WITH_SMADY_CALLBACK_SECRET"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3504,
+        4048
+      ],
+      "id": "e00e0000-d68d-4d25-b94b-14579de697c5",
+      "name": "Notify Bridge - Invalid Lead Source",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "errorMessage": "={{ $('Invalid Lead Source').first().json.error }}"
+      },
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        3744,
+        4048
+      ],
+      "id": "8430de1f-84e9-4de7-b888-f11c7d909fe0",
+      "name": "Stop - Invalid Lead Source"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "cond-industry-ok",
+              "leftValue": "={{ $json.industry_ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "3b2fdf2b-3767-4a77-b486-a738336082ff",
+      "name": "IF: Industry Mapped?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        3360,
+        2560
+      ],
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const p = $('Prepare Search Parameters').first().json;\nconst r = $('Parse ICP Payload').first().json;\n\nreturn [{\n  json: {\n    request_id: r.request_id || '',\n    status: 'failed',\n    error:\n      'Could not map selected industries to the lead database: ' + (p.industry_requested || 'n/a') +\n      (p.unmatched_industries ? ' (unmapped: ' + p.unmatched_industries + ')' : '') +\n      '. Add them to UI_INDUSTRY_MAP in \"Prepare Search Parameters\".',\n    leads: [],\n    total_count: 0,\n  },\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3712,
+        2752
+      ],
+      "id": "09a779e7-8e93-4333-b893-4598703e5dab",
+      "name": "Industry Mapping Failed"
+    },
+    {
+      "parameters": {
+        "errorMessage": "={{ $('Industry Mapping Failed').first().json.error }}"
+      },
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        7200,
+        3776
+      ],
+      "id": "dadd02cd-b924-4c01-a3f4-3348f1f19169",
+      "name": "Stop - Industry Mapping Failed"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT\n    'FOREIGN KEY' AS check_type,\n    conrelid::regclass::text AS source_table,\n    conname AS object_name,\n    confrelid::regclass::text AS referenced_table,\n    pg_get_constraintdef(oid) AS definition\nFROM pg_constraint\nWHERE conrelid = 'smady.outreach_emails'::regclass\n  AND contype = 'f'\n\nUNION ALL\n\nSELECT\n    'FUNCTION',\n    NULL,\n    'gen_random_uuid',\n    NULL,\n    COALESCE(\n        to_regprocedure('gen_random_uuid()')::text,\n        'NOT AVAILABLE'\n    );",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        4464,
+        2864
+      ],
+      "id": "ba3a5200-96a5-4d85-9aed-ba9123209829",
+      "name": "Execute a SQL query"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "IF: Score >= 50": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Code in JavaScript2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript1": {
+      "main": [
+        [
+          {
+            "node": "Notify Bridge - Lead Gen Complete1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Parse ICP Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insert Leads into Agent1": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Build Outreach Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields1": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append row in sheet1": {
+      "main": [
+        []
+      ]
+    },
+    "Get Leads Results (City)": {
+      "main": [
+        [
+          {
+            "node": "Filter & Clean Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Exceeded Max Polls? (City)": {
+      "main": [
+        [
+          {
+            "node": "Get Leads Results (City)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wait Before Poll (City)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Succeeded? (City)": {
+      "main": [
+        [
+          {
+            "node": "Get Leads Results (City)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Exceeded Max Polls? (City)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Increment Poll Counter (City)": {
+      "main": [
+        [
+          {
+            "node": "Run Succeeded? (City)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Run Status (City)": {
+      "main": [
+        [
+          {
+            "node": "Increment Poll Counter (City)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait Before Poll (City)": {
+      "main": [
+        [
+          {
+            "node": "Check Run Status (City)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store Run ID (City)": {
+      "main": [
+        [
+          {
+            "node": "Wait Before Poll (City)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start Leads Finder (City)": {
+      "main": [
+        [
+          {
+            "node": "Store Run ID (City)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: City-Specific ICP?": {
+      "main": [
+        [
+          {
+            "node": "Start Leads Finder (City)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Start Leads Finder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Search Parameters": {
+      "main": [
+        [
+          {
+            "node": "IF: Industry Mapped?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse ICP Payload": {
+      "main": [
+        [
+          {
+            "node": "Switch - Lead Source",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message a model1": {
+      "main": [
+        [
+          {
+            "node": "Parse AI Score",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse AI Score": {
+      "main": [
+        [
+          {
+            "node": "Merge Sources",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields": {
+      "main": [
+        [
+          {
+            "node": "Parse ICP Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When clicking 'Execute workflow'": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Outreach Payload": {
+      "main": [
+        [
+          {
+            "node": "Insert Leads into Agent1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Lead Data": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: Valid Lead": {
+      "main": [
+        [
+          {
+            "node": "Format Lead Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter & Clean Leads": {
+      "main": [
+        [
+          {
+            "node": "Chunk Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Leads Results": {
+      "main": [
+        [
+          {
+            "node": "Filter & Clean Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Exceeded Max Polls?": {
+      "main": [
+        [
+          {
+            "node": "Get Leads Results",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wait Before Poll",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Succeeded?": {
+      "main": [
+        [
+          {
+            "node": "Get Leads Results",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Exceeded Max Polls?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Increment Poll Counter": {
+      "main": [
+        [
+          {
+            "node": "Run Succeeded?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Run Status": {
+      "main": [
+        [
+          {
+            "node": "Increment Poll Counter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait Before Poll": {
+      "main": [
+        [
+          {
+            "node": "Check Run Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store Run ID": {
+      "main": [
+        [
+          {
+            "node": "Wait Before Poll",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start Leads Finder": {
+      "main": [
+        [
+          {
+            "node": "Store Run ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chunk Leads": {
+      "main": [
+        [
+          {
+            "node": "Message a model1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Bridge - Lead Gen Complete1": {
+      "main": [
+        [
+          {
+            "node": "Return Leads to UI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Google Maps Params": {
+      "main": [
+        [
+          {
+            "node": "IF: Google Maps Eligible?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: Google Maps Eligible?": {
+      "main": [
+        [
+          {
+            "node": "GMaps Start Run",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Google Maps Skipped",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GMaps Start Run": {
+      "main": [
+        [
+          {
+            "node": "GMaps Store Run ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GMaps Store Run ID": {
+      "main": [
+        [
+          {
+            "node": "GMaps Wait Before Poll",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GMaps Wait Before Poll": {
+      "main": [
+        [
+          {
+            "node": "GMaps Check Run Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GMaps Check Run Status": {
+      "main": [
+        [
+          {
+            "node": "GMaps Evaluate Poll",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GMaps Evaluate Poll": {
+      "main": [
+        [
+          {
+            "node": "GMaps Finished?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GMaps Finished?": {
+      "main": [
+        [
+          {
+            "node": "GMaps Get Results",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "GMaps Wait Before Poll",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GMaps Get Results": {
+      "main": [
+        [
+          {
+            "node": "Google Maps Normalize & Score",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Maps Normalize & Score": {
+      "main": [
+        [
+          {
+            "node": "Merge Sources",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Google Maps Skipped": {
+      "main": [
+        [
+          {
+            "node": "Merge Sources",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge Sources": {
+      "main": [
+        [
+          {
+            "node": "Cross-Source Dedupe",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cross-Source Dedupe": {
+      "main": [
+        [
+          {
+            "node": "IF: Valid Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch - Lead Source": {
+      "main": [
+        [
+          {
+            "node": "Prepare Search Parameters",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Google Maps Params",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Invalid Lead Source",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Invalid Lead Source": {
+      "main": [
+        [
+          {
+            "node": "Notify Bridge - Invalid Lead Source",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Bridge - Invalid Lead Source": {
+      "main": [
+        [
+          {
+            "node": "Stop - Invalid Lead Source",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: Industry Mapped?": {
+      "main": [
+        [
+          {
+            "node": "IF: City-Specific ICP?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Industry Mapping Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "16f73e08-334b-443c-b07e-027c39fe35f1",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "5505ae3ae5efbb9d8f9a82fdeda0abf3c231c29868e725b029760b471fbe6639"
+  },
+  "nodeGroups": [],
+  "id": "TqFTNeyZlIi8wwYO",
+  "tags": []
+}

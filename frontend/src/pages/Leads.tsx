@@ -7,6 +7,7 @@ import { PageHeader } from "@/layouts/PageHeader";
 import { FormSection } from "@/components/smady/FormSection";
 import { FieldInput } from "@/components/smady/FieldInput";
 import { MultiSelectDropdown } from "@/components/smady/MultiSelectDropdown";
+import { LeadLocationPicker, type LeadLocationPayload } from "@/components/smady/LeadLocationPicker";
 import { ButtonPrimary, ButtonOutline } from "@/components/smady/Button";
 import { StatCard } from "@/components/smady/StatCard";
 import { DataTable, type Column } from "@/components/smady/DataTable";
@@ -26,10 +27,8 @@ import { RunHistoryPicker } from "@/components/smady/RunHistoryPicker";
 import { IcpPickerButton } from "@/components/smady/IcpPickerButton";
 import { SendCampaignCard } from "@/components/smady/SendCampaignCard";
 import { TARGET_INDUSTRIES, industriesForTargets, normalizeSavedIndustries, OTHER_INDUSTRY, restoreOtherSelection, resolveOtherSelection } from "@/lib/industryTaxonomy";
-import { LEAD_COUNTRIES, LEAD_COUNTRY_SEARCH_ALIASES } from "@/lib/countries";
 
 const roles = ["VP of Sales", "Head of Growth", "CRO", "Founder", "Director of Marketing"];
-const cities = ["New York", "London", "Toronto", "Berlin", "Bengaluru"];
 const companySizes = ["1-50", "50-200", "200-1000", "1000+"];
 const PAGE_SIZE = 25;
 
@@ -62,8 +61,7 @@ export default function Leads() {
   const availableSubIndustries = industriesForTargets(selectedTargetIndustries);
   const [selectedRoles, setSelectedRoles] = useState<string[]>([]);
   const [leadSource, setLeadSource] = useState<"" | "linkedin" | "google_maps">("");
-  const [selectedCountries, setSelectedCountries] = useState<string[]>([]);
-  const [selectedCities, setSelectedCities] = useState<string[]>([]);
+  const [locationFilters, setLocationFilters] = useState<LeadLocationPayload>({ countries: [], states: [], cities: [], locationSelections: [] });
   const [companySize, setCompanySize] = useState(companySizes[1]);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [uploadRows, setUploadRows] = useState<Record<string, unknown>[]>([]);
@@ -207,7 +205,7 @@ export default function Leads() {
     setCustomTargetIndustry(targets.customValue);
     setCustomSubIndustry(subIndustries.customValue);
     setSelectedRoles(result.targetRoles || []);
-    setSelectedCountries(result.geography || []);
+    setLocationFilters({ countries: result.geography || [], states: [], cities: [], locationSelections: [] });
     toast.success("ICP filters applied");
   };
 
@@ -222,7 +220,7 @@ export default function Leads() {
     }
   };
 
-  const allSelectedFilters = [...selectedTargetIndustries, ...selectedSubIndustries, ...selectedRoles, ...selectedCountries, ...selectedCities];
+  const allSelectedFilters = [...selectedTargetIndustries, ...selectedSubIndustries, ...selectedRoles, ...locationFilters.countries, ...locationFilters.states, ...locationFilters.cities];
   const estimatedMatches = allSelectedFilters.length === 0 ? 0 : Math.min(500, allSelectedFilters.length * 35 + 40);
 
   const onGenerate = async (e: React.FormEvent) => {
@@ -248,8 +246,7 @@ export default function Leads() {
       // Keep sending the legacy field for existing webhook consumers.
       industries: subIndustries.length ? subIndustries : targetIndustries,
       roles: selectedRoles,
-      countries: selectedCountries,
-      cities: selectedCities,
+      ...locationFilters,
       companySize,
     });
   };
@@ -508,17 +505,7 @@ export default function Leads() {
             <MultiSelectDropdown icon={UserRound} label="Target Roles" placeholder="Type or select a role..." options={roles} value={selectedRoles} onChange={setSelectedRoles} testId="leads-roles-select" />
           </FormSection>
           <FormSection label="Location" step="02" icon={Globe2}>
-            <MultiSelectDropdown
-              icon={Globe2}
-              label="Countries"
-              placeholder="Type or select a country..."
-              options={LEAD_COUNTRIES}
-              value={selectedCountries}
-              searchAliases={LEAD_COUNTRY_SEARCH_ALIASES}
-              onChange={setSelectedCountries}
-              testId="leads-countries-select"
-            />
-            <MultiSelectDropdown icon={MapPin} label="Cities" placeholder="Type or select a city..." options={cities} value={selectedCities} onChange={setSelectedCities} testId="leads-cities-select" />
+            <LeadLocationPicker initialCountries={locationFilters.countries.map((country) => country === "Global" ? "Global (all countries)" : country)} onChange={setLocationFilters} />
           </FormSection>
           <FormSection label="Company Size" step="03" icon={Building2} tint>
             <div className="group relative sm:col-span-2">

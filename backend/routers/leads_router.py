@@ -2,7 +2,7 @@ import os
 import time
 import logging
 from fastapi import APIRouter, Depends, HTTPException, Header, Query
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from typing import Optional, List, Dict, Any, Literal
 from sqlalchemy import select, insert, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,9 +13,19 @@ from database import get_db
 from models import lead_results, run_status, lead_runs
 from auth import get_current_user, enforce_rate_limit, rate_limit_key
 from webhooks import trigger_webhook, is_webhook_configured, verify_callback_secret
+from routers.locations_router import validate_location_selections
 
 router = APIRouter(prefix="/api/leads", tags=["leads"])
 logger = logging.getLogger(__name__)
+
+
+class LeadLocationSelection(BaseModel):
+    countryCode: str
+    countryName: str
+    regionCode: Optional[str] = None
+    regionName: Optional[str] = None
+    cityId: Optional[int] = None
+    cityName: Optional[str] = None
 
 
 class LeadsGenerateRequest(BaseModel):
@@ -25,9 +35,31 @@ class LeadsGenerateRequest(BaseModel):
     # Legacy industry field stays in the callback payload for existing workflows.
     industries: List[str] = []
     roles: List[str] = []
-    countries: List[str] = []
-    cities: List[str] = []
+    countries: List[str] = Field(default_factory=list)
+    states: List[str] = Field(default_factory=list)
+    cities: List[str] = Field(default_factory=list)
+    locationSelections: List[LeadLocationSelection] = Field(default_factory=list)
     companySize: Optional[str] = None
+
+    @model_validator(mode="after")
+    def validate_location_selections(self):
+        if not self.locationSelections:
+            return self
+        country_names = {value.casefold() for value in self.countries}
+        state_names = {value.casefold() for value in self.states}
+        city_names = {value.casefold() for value in self.cities}
+        for selected in self.locationSelections:
+            if selected.countryName.casefold() not in country_names:
+                raise ValueError("locationSelections country must match countries")
+            if selected.cityName and not (selected.regionCode and selected.regionName):
+                raise ValueError("A city selection must include its region")
+            if selected.regionName and selected.regionName.casefold() not in state_names:
+                raise ValueError("locationSelections region must match states")
+            if selected.cityName and selected.cityName.casefold() not in city_names:
+                raise ValueError("locationSelections city must match cities")
+            if selected.countryCode.upper() == "GLOBAL" and (selected.regionName or selected.cityName):
+                raise ValueError("Global targeting cannot include a region or city")
+        return self
 
 
 class LeadsCallbackRequest(BaseModel):
@@ -232,6 +264,8 @@ async def list_runs(
 
 @router.post("/generate")
 async def generate_leads(body: LeadsGenerateRequest, user: dict = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    if body.locationSelections:
+        await validate_location_selections([item.model_dump() for item in body.locationSelections])
     await enforce_rate_limit(db, rate_limit_key("lead-generation", str(user["id"])), 10, 3600)
     request_id = uuid.uuid4()
     configured = is_webhook_configured("leads")
