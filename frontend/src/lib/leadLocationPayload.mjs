@@ -1,5 +1,35 @@
 const GLOBAL = "Global (all countries)";
 
+/** Keep country selection usable when the authenticated location service is down. */
+export async function resolveLocationCountries(loadCountries, fallbackCountryNames, globalLabel = GLOBAL) {
+  let countries = [];
+  let dynamicAvailable = true;
+
+  try {
+    const response = await loadCountries();
+    const rows = Array.isArray(response?.countries) ? response.countries : [];
+    countries = rows.filter((row) =>
+      row && typeof row.name === "string" && row.name &&
+      typeof row.code === "string" && row.code &&
+      typeof row.geonameId === "number" && Number.isFinite(row.geonameId)
+    );
+    if (!countries.length) dynamicAvailable = false;
+  } catch {
+    dynamicAvailable = false;
+  }
+
+  const names = new Map();
+  [...fallbackCountryNames, ...countries.map((country) => country.name)].forEach((name) => {
+    if (typeof name === "string" && name.trim()) names.set(name.trim().toLocaleLowerCase(), name.trim());
+  });
+
+  return {
+    countries,
+    options: [globalLabel, ...[...names.values()].sort((a, b) => a.localeCompare(b, "en"))],
+    dynamicAvailable,
+  };
+}
+
 /** Build the country/state/city fields sent by the Leads form. */
 export function buildLeadLocationPayload({
   selectedCountries,

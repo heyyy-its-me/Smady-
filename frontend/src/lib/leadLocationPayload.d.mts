@@ -29,3 +29,13 @@ export function buildLeadLocationPayload(input: {
   selectedCities: string[];
   cityOptions: LeadLocationOption[];
 }): LeadLocationPayload;
+
+export function resolveLocationCountries(
+  loadCountries: () => Promise<{ countries?: unknown }>,
+  fallbackCountryNames: string[],
+  globalLabel?: string,
+): Promise<{
+  countries: Array<{ name: string; code: string; geonameId: number }>;
+  options: string[];
+  dynamicAvailable: boolean;
+}>;

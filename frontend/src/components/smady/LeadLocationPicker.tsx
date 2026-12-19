@@ -3,7 +3,8 @@ import { Globe2, MapPin } from "lucide-react";
 import { api } from "@/lib/api";
 import { MultiSelectDropdown } from "@/components/smady/MultiSelectDropdown";
 import { toast } from "@/components/ui/sonner";
-import { buildLeadLocationPayload } from "@/lib/leadLocationPayload.mjs";
+import { buildLeadLocationPayload, resolveLocationCountries } from "@/lib/leadLocationPayload.mjs";
+import { LEAD_COUNTRIES } from "@/lib/countries";
 
 const GLOBAL = "Global (all countries)";
 
@@ -41,13 +42,21 @@ export function LeadLocationPicker({ onChange, initialCountries = [] }: { onChan
   const [loadingCountries, setLoadingCountries] = useState(true);
   const [loadingRegions, setLoadingRegions] = useState(false);
   const [loadingCities, setLoadingCities] = useState(false);
+  const [countryOptions, setCountryOptions] = useState<string[]>([GLOBAL, ...LEAD_COUNTRIES]);
 
   useEffect(() => {
     let current = true;
-    api.get("/locations/countries").then(({ data }) => {
-      if (current) setCountries(data.countries || []);
-    }).catch(() => {
-      if (current) toast.error("Could not load countries. Please try again.");
+    resolveLocationCountries(
+      async () => (await api.get("/locations/countries")).data,
+      LEAD_COUNTRIES,
+      GLOBAL,
+    ).then((result) => {
+      if (!current) return;
+      setCountries(result.countries);
+      setCountryOptions(result.options);
+      if (!result.dynamicAvailable) {
+        toast.warning("Dynamic states and cities are unavailable. Country targeting is still available.");
+      }
     }).finally(() => {
       if (current) setLoadingCountries(false);
     });
@@ -73,7 +82,7 @@ export function LeadLocationPicker({ onChange, initialCountries = [] }: { onChan
     })).then((rows) => {
       if (current) setRegionsByCountry(Object.fromEntries(rows));
     }).catch(() => {
-      if (current) toast.error("Could not load regions for the selected country.");
+      if (current) toast.warning("Dynamic regions are unavailable for the selected country.");
     }).finally(() => {
       if (current) setLoadingRegions(false);
     });
@@ -113,7 +122,7 @@ export function LeadLocationPicker({ onChange, initialCountries = [] }: { onChan
     })).then((rows) => {
       if (current) setCitiesByRegion(Object.fromEntries(rows));
     }).catch(() => {
-      if (current) toast.error("Could not load cities for the selected region.");
+      if (current) toast.warning("Dynamic cities are unavailable for the selected region.");
     }).finally(() => {
       if (current) setLoadingCities(false);
     });
@@ -149,7 +158,6 @@ export function LeadLocationPicker({ onChange, initialCountries = [] }: { onChan
     }));
   }, [cityOptions, onChange, regionOptions, selectedCities, selectedCountries, selectedCountryRows, selectedRegions]);
 
-  const countryOptions = [GLOBAL, ...countries.map((country) => country.name)];
   const handleCountries = (values: string[]) => {
     const next = values.includes(GLOBAL) ? [GLOBAL] : values.filter((value) => value !== GLOBAL);
     setSelectedCountries(next);
