@@ -382,6 +382,10 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         toast.error("Lead sourcing webhook isn't configured yet. Add N8N_LEADS_WEBHOOK_URL to run this live.");
         return;
       }
+      if (data.status === "failed") {
+        toast.error(data.error || "Lead sourcing could not be started. Please try again later.");
+        return;
+      }
       setPendingLeadsRequestId(data.request_id);
       await smartPoll(
         `/leads/status/${data.request_id}`,

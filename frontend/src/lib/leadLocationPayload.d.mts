@@ -21,6 +21,7 @@ export type LeadLocationPayload = {
   }>;
 };
 export function findUniqueExactLocationOption(options: string[], query: string): string | null;
+export function hasUncommittedLocationQuery(query: string): boolean;
 export function buildLeadLocationPayload(input: {
   selectedCountries: string[];
   selectedCountryRows: LeadLocationCountry[];

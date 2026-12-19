@@ -54,6 +54,7 @@ def test_dynamic_india_and_uae_regions_and_cities(monkeypatch):
         if path == "searchJSON":
             return {"geonames": [{
                 "name": params["q"], "geonameId": 292223,
+                "adminCode1": params.get("adminCode1", ""),
             }]}
         raise AssertionError((path, params))
 

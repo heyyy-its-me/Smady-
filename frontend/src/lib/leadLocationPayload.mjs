@@ -1,5 +1,9 @@
 const GLOBAL = "Global (all countries)";
 
+export function hasUncommittedLocationQuery(query) {
+  return typeof query === "string" && query.trim().length > 0;
+}
+
 /** Resolve a typed city name only when it identifies one available suggestion. */
 export function findUniqueExactLocationOption(options, query) {
   const normalizedQuery = query.trim().toLocaleLowerCase();

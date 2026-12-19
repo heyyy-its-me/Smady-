@@ -5,7 +5,6 @@ import type { LucideIcon } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { cn, slug } from "@/lib/utils";
 import { matchesOptionSearch } from "@/lib/multiSelectSearch";
-import { findUniqueExactLocationOption } from "@/lib/leadLocationPayload.mjs";
 
 interface MultiSelectDropdownProps {
   options: string[];
@@ -16,10 +15,10 @@ interface MultiSelectDropdownProps {
   icon?: LucideIcon;
   testId?: string;
   searchAliases?: Record<string, string[]>;
-  commitUniqueExactMatchOnBlur?: boolean;
+  onQueryChange?: (query: string) => void;
 }
 
-export function MultiSelectDropdown({ options, value, onChange, label, placeholder = "Type or select...", icon: Icon, testId, searchAliases = {}, commitUniqueExactMatchOnBlur = false }: MultiSelectDropdownProps) {
+export function MultiSelectDropdown({ options, value, onChange, label, placeholder = "Type or select...", icon: Icon, testId, searchAliases = {}, onQueryChange }: MultiSelectDropdownProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const ref = useRef<HTMLDivElement>(null);
@@ -66,6 +65,7 @@ export function MultiSelectDropdown({ options, value, onChange, label, placehold
   const addTag = (opt: string) => {
     onChange([...value, opt]);
     setQuery("");
+    onQueryChange?.("");
   };
   const removeTag = (opt: string) => onChange(value.filter((v) => v !== opt));
 
@@ -108,15 +108,8 @@ export function MultiSelectDropdown({ options, value, onChange, label, placehold
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);
+            onQueryChange?.(e.target.value);
             setOpen(true);
-          }}
-          onBlur={() => {
-            if (!commitUniqueExactMatchOnBlur || !query.trim()) return;
-            const match = findUniqueExactLocationOption(available, query);
-            if (match) {
-              onChange([...value, match]);
-              setQuery("");
-            }
           }}
           onFocus={() => setOpen(true)}
           placeholder={value.length === 0 ? placeholder : ""}

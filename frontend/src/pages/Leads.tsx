@@ -27,6 +27,7 @@ import { RunHistoryPicker } from "@/components/smady/RunHistoryPicker";
 import { IcpPickerButton } from "@/components/smady/IcpPickerButton";
 import { SendCampaignCard } from "@/components/smady/SendCampaignCard";
 import { TARGET_INDUSTRIES, industriesForTargets, normalizeSavedIndustries, OTHER_INDUSTRY, restoreOtherSelection, resolveOtherSelection } from "@/lib/industryTaxonomy";
+import { hasUncommittedLocationQuery } from "@/lib/leadLocationPayload.mjs";
 
 const roles = ["VP of Sales", "Head of Growth", "CRO", "Founder", "Director of Marketing"];
 const companySizes = ["1-50", "50-200", "200-1000", "1000+"];
@@ -62,6 +63,7 @@ export default function Leads() {
   const [selectedRoles, setSelectedRoles] = useState<string[]>([]);
   const [leadSource, setLeadSource] = useState<"" | "linkedin" | "google_maps">("");
   const [locationFilters, setLocationFilters] = useState<LeadLocationPayload>({ countries: [], states: [], cities: [], locationSelections: [] });
+  const [pendingCityQuery, setPendingCityQuery] = useState("");
   const [companySize, setCompanySize] = useState(companySizes[1]);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [uploadRows, setUploadRows] = useState<Record<string, unknown>[]>([]);
@@ -225,6 +227,10 @@ export default function Leads() {
 
   const onGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (hasUncommittedLocationQuery(pendingCityQuery)) {
+      toast.error("Select a city suggestion or clear the city search before generating leads");
+      return;
+    }
     if (!leadSource) {
       toast.error("Please select a lead source");
       return;
@@ -505,7 +511,7 @@ export default function Leads() {
             <MultiSelectDropdown icon={UserRound} label="Target Roles" placeholder="Type or select a role..." options={roles} value={selectedRoles} onChange={setSelectedRoles} testId="leads-roles-select" />
           </FormSection>
           <FormSection label="Location" step="02" icon={Globe2}>
-            <LeadLocationPicker initialCountries={locationFilters.countries.map((country) => country === "Global" ? "Global (all countries)" : country)} onChange={setLocationFilters} />
+            <LeadLocationPicker initialCountries={locationFilters.countries.map((country) => country === "Global" ? "Global (all countries)" : country)} onChange={setLocationFilters} onPendingCityQueryChange={setPendingCityQuery} />
           </FormSection>
           <FormSection label="Company Size" step="03" icon={Building2} tint>
             <div className="group relative sm:col-span-2">

@@ -40,6 +40,7 @@ class LeadsGenerateRequest(BaseModel):
     cities: List[str] = Field(default_factory=list)
     locationSelections: List[LeadLocationSelection] = Field(default_factory=list)
     companySize: Optional[str] = None
+    leadCount: Optional[int] = Field(default=None, ge=1, le=500)
 
     @model_validator(mode="after")
     def validate_location_selections(self):
@@ -303,15 +304,38 @@ async def generate_leads(body: LeadsGenerateRequest, user: dict = Depends(get_cu
     )
     await db.commit()
 
+    webhook_accepted = False
     if configured:
         public_url = os.environ.get("PUBLIC_BACKEND_URL", "").strip()
-        await trigger_webhook("leads", {
+        webhook_accepted = await trigger_webhook("leads", {
             "request_id": str(request_id),
             "user_id": str(user["id"]),
             "customer_id": str(user["customer_id"]) if user.get("customer_id") else None,
             "callback_url": f"{public_url}/api/leads/callback" if public_url else None,
             **body.model_dump(),
         })
+    if configured and not webhook_accepted:
+        failure_status = "failed"
+        failure_message = "Lead sourcing webhook did not accept the request"
+        await db.execute(
+            update(lead_results).where(lead_results.c.request_id == str(request_id)).values(
+                status=failure_status,
+                error=failure_message,
+                updated_at=_naive_now(),
+            )
+        )
+        await db.execute(
+            update(run_status).where(run_status.c.request_id == request_id, run_status.c.stage == "leads").values(
+                status=failure_status,
+                updated_at=_naive_now(),
+            )
+        )
+        await db.execute(
+            update(lead_runs).where(lead_runs.c.request_id == request_id).values(status=failure_status)
+        )
+        await db.commit()
+        logger.error("Lead sourcing webhook rejected request_id=%s", request_id)
+        return {"request_id": str(request_id), "status": failure_status, "error": failure_message}
     return {"request_id": str(request_id), "status": status}
 
 

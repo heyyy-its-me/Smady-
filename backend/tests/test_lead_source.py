@@ -108,6 +108,7 @@ def test_location_selections_reach_webhook(monkeypatch):
             "cityId": 1269843,
             "cityName": "Hyderabad",
         }],
+        leadCount=75,
     )
     asyncio.run(leads_router.generate_leads(request, {"id": "user-1", "customer_id": "customer-1"}, FakeDatabase()))
 
@@ -116,3 +117,29 @@ def test_location_selections_reach_webhook(monkeypatch):
     assert captured["payload"]["states"] == []
     assert captured["payload"]["cities"] == ["Hyderabad"]
     assert captured["payload"]["locationSelections"][0]["countryCode"] == "IN"
+    assert captured["payload"]["leadCount"] == 75
+
+
+def test_webhook_rejection_does_not_return_pending(monkeypatch):
+    monkeypatch.setattr(leads_router, "is_webhook_configured", lambda _kind: True)
+
+    async def allow_rate_limited_test(_db, *_args, **_kwargs):
+        return None
+
+    async def reject_webhook(_kind, _payload):
+        return False
+
+    monkeypatch.setattr(leads_router, "enforce_rate_limit", allow_rate_limited_test)
+    monkeypatch.setattr(leads_router, "trigger_webhook", reject_webhook)
+    monkeypatch.setenv("PUBLIC_BACKEND_URL", "https://backend.example")
+    request = leads_router.LeadsGenerateRequest(leadSource="linkedin", countries=["India"])
+
+    result = asyncio.run(leads_router.generate_leads(
+        request,
+        {"id": "user-1", "customer_id": "customer-1"},
+        FakeDatabase(),
+    ))
+
+    assert result["status"] == "failed"
+    assert result["status"] != "pending"
+    assert "request_id" in result
