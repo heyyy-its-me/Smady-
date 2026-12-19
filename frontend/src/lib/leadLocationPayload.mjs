@@ -15,26 +15,46 @@ export function findUniqueExactLocationOption(options, query) {
   return matches.length === 1 ? matches[0] : null;
 }
 
-/** Keep country selection usable when the authenticated location service is down. */
-export async function resolveLocationCountries(loadCountries, fallbackCountryNames, globalLabel = GLOBAL) {
-  let countries = [];
+/** Keep ISO country records available when the location endpoint is unavailable. */
+export async function resolveLocationCountries(loadCountries, fallbackCountryNames, globalLabel = GLOBAL, fallbackCountryRows = []) {
+  let responseCountries = [];
   let dynamicAvailable = true;
+  let error = "";
 
   try {
     const response = await loadCountries();
     const rows = Array.isArray(response?.countries) ? response.countries : [];
-    countries = rows.filter((row) =>
+    responseCountries = rows.filter((row) =>
       row && typeof row.name === "string" && row.name &&
       typeof row.code === "string" && row.code &&
       typeof row.geonameId === "number" && Number.isFinite(row.geonameId)
     );
-    if (!countries.length) dynamicAvailable = false;
-  } catch {
+    if (!responseCountries.length) {
+      dynamicAvailable = false;
+      error = "empty country response";
+    }
+  } catch (requestError) {
     dynamicAvailable = false;
+    const status = requestError?.response?.status;
+    error = status ? `HTTP ${status}` : "backend connection failed";
   }
 
+  const countryRows = new Map();
+  fallbackCountryRows.forEach((country) => {
+    if (country && typeof country.code === "string" && typeof country.name === "string") {
+      countryRows.set(country.code.toUpperCase(), country);
+    }
+  });
+  responseCountries.forEach((country) => {
+    const code = country.code.toUpperCase();
+    const existing = countryRows.get(code);
+    // Keep the existing UI/API country label; use GeoNames IDs and ISO codes internally.
+    countryRows.set(code, { ...country, name: existing?.name || country.name });
+  });
+  const countries = [...countryRows.values()].sort((a, b) => a.name.localeCompare(b.name, "en"));
+
   const names = new Map();
-  [...fallbackCountryNames, ...countries.map((country) => country.name)].forEach((name) => {
+  countries.map((country) => country.name).forEach((name) => {
     if (typeof name === "string" && name.trim()) names.set(name.trim().toLocaleLowerCase(), name.trim());
   });
 
@@ -42,6 +62,44 @@ export async function resolveLocationCountries(loadCountries, fallbackCountryNam
     countries,
     options: [globalLabel, ...[...names.values()].sort((a, b) => a.localeCompare(b, "en"))],
     dynamicAvailable,
+    error,
+  };
+}
+
+export function locationLookupError(error) {
+  const status = error?.response?.status;
+  return status ? `HTTP ${status}` : "backend connection failed";
+}
+
+/** Build a unique dataset or country-scoped free-text city option for a query. */
+export function resolveCityQueryCommit(query, cityOptions, selectedCountryRows, selectedCities = []) {
+  const name = typeof query === "string" ? query.trim().replace(/,+$/, "").trim() : "";
+  if (!name) return { ok: false, reason: "empty" };
+  const exactMatches = cityOptions.filter((option) => option.city.name.trim().toLocaleLowerCase() === name.toLocaleLowerCase());
+  if (exactMatches.length === 1) {
+    const match = exactMatches[0];
+    const duplicate = selectedCities.some((label) => cityOptions.some((option) =>
+      option.label === label && option.country.code === match.country.code && option.city.name.trim().toLocaleLowerCase() === name.toLocaleLowerCase()
+    ));
+    return duplicate ? { ok: true, duplicate: true, label: match.label } : { ok: true, option: match, custom: Boolean(match.custom) };
+  }
+  if (exactMatches.length > 1) return { ok: false, reason: "ambiguous" };
+  if (selectedCountryRows.length !== 1) return { ok: false, reason: "choose-country" };
+
+  const country = selectedCountryRows[0];
+  const duplicate = selectedCities.some((label) => cityOptions.some((option) =>
+    option.label === label && option.country.code === country.code && option.city.name.trim().toLocaleLowerCase() === name.toLocaleLowerCase()
+  ));
+  if (duplicate) return { ok: true, duplicate: true, label: selectedCities.find((label) => cityOptions.some((option) => option.label === label && option.country.code === country.code && option.city.name.trim().toLocaleLowerCase() === name.toLocaleLowerCase())) };
+  return {
+    ok: true,
+    custom: true,
+    option: {
+      label: `${name} · ${country.name}`,
+      key: `custom:${country.code}:${name.toLocaleLowerCase()}`,
+      country,
+      city: { name, countryCode: country.code },
+    },
   };
 }
 
@@ -74,7 +132,7 @@ export function buildLeadLocationPayload({
         countryCities.forEach(({ city }) => locationSelections.push({
           countryCode: country.code,
           countryName: country.name,
-          cityId: city.geonameId,
+          ...(Number.isFinite(city.geonameId) ? { cityId: city.geonameId } : {}),
           cityName: city.name,
         }));
       }

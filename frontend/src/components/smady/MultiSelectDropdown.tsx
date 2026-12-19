@@ -16,9 +16,11 @@ interface MultiSelectDropdownProps {
   testId?: string;
   searchAliases?: Record<string, string[]>;
   onQueryChange?: (query: string) => void;
+  onCommitQuery?: (query: string) => string | null;
+  disabled?: boolean;
 }
 
-export function MultiSelectDropdown({ options, value, onChange, label, placeholder = "Type or select...", icon: Icon, testId, searchAliases = {}, onQueryChange }: MultiSelectDropdownProps) {
+export function MultiSelectDropdown({ options, value, onChange, label, placeholder = "Type or select...", icon: Icon, testId, searchAliases = {}, onQueryChange, onCommitQuery, disabled = false }: MultiSelectDropdownProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const ref = useRef<HTMLDivElement>(null);
@@ -63,9 +65,21 @@ export function MultiSelectDropdown({ options, value, onChange, label, placehold
     matchesOptionSearch(option, query, searchAliases[option] || [])
   );
   const addTag = (opt: string) => {
-    onChange([...value, opt]);
+    if (!value.includes(opt)) onChange([...value, opt]);
     setQuery("");
     onQueryChange?.("");
+  };
+  const commitQuery = (rawQuery: string) => {
+    if (!onCommitQuery) return false;
+    const committedOption = onCommitQuery(rawQuery);
+    if (!committedOption) {
+      const normalized = rawQuery.trim().replace(/,+$/, "").trim();
+      setQuery(normalized);
+      onQueryChange?.(normalized);
+      return false;
+    }
+    addTag(committedOption);
+    return true;
   };
   const removeTag = (opt: string) => onChange(value.filter((v) => v !== opt));
 
@@ -73,9 +87,9 @@ export function MultiSelectDropdown({ options, value, onChange, label, placehold
     <div ref={ref} className="group relative">
       {label && <label className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wide text-muted">{label}</label>}
       <div
-        onClick={() => setOpen(true)}
+        onClick={() => !disabled && setOpen(true)}
         data-testid={testId}
-        className="flex min-h-[44px] w-full cursor-text flex-wrap items-center gap-1.5 rounded-xl border border-border bg-white px-3 py-2 shadow-[inset_0_1px_2px_rgba(23,20,18,0.04)] transition-all duration-200 focus-within:border-primary-500 focus-within:ring-4 focus-within:ring-primary-500/10 focus-within:shadow-[0_4px_16px_-4px_rgba(249,98,44,0.25)]"
+        className={`flex min-h-[44px] w-full flex-wrap items-center gap-1.5 rounded-xl border border-border bg-white px-3 py-2 shadow-[inset_0_1px_2px_rgba(23,20,18,0.04)] transition-all duration-200 ${disabled ? "cursor-not-allowed opacity-60" : "cursor-text focus-within:border-primary-500 focus-within:ring-4 focus-within:ring-primary-500/10 focus-within:shadow-[0_4px_16px_-4px_rgba(249,98,44,0.25)]"}`}
       >
         {Icon && <Icon className="h-4 w-4 shrink-0 text-muted transition-colors duration-150 group-focus-within:text-primary-500" strokeWidth={1.5} />}
         <AnimatePresence initial={false}>
@@ -94,6 +108,7 @@ export function MultiSelectDropdown({ options, value, onChange, label, placehold
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
+                  if (disabled) return;
                   removeTag(v);
                 }}
                 data-testid={`remove-tag-${slug(v)}`}
@@ -106,12 +121,29 @@ export function MultiSelectDropdown({ options, value, onChange, label, placehold
         </AnimatePresence>
         <input
           value={query}
+          autoComplete="off"
+          disabled={disabled}
           onChange={(e) => {
-            setQuery(e.target.value);
-            onQueryChange?.(e.target.value);
+            const nextQuery = e.target.value;
+            if (onCommitQuery && nextQuery.endsWith(",")) {
+              e.preventDefault();
+              setQuery(nextQuery);
+              onQueryChange?.(nextQuery);
+              commitQuery(nextQuery);
+              setOpen(true);
+              return;
+            }
+            setQuery(nextQuery);
+            onQueryChange?.(nextQuery);
             setOpen(true);
           }}
-          onFocus={() => setOpen(true)}
+          onKeyDown={(e) => {
+            if ((e.key === "Enter" || e.key === ",") && onCommitQuery) {
+              e.preventDefault();
+              commitQuery(query);
+            }
+          }}
+          onFocus={() => !disabled && setOpen(true)}
           placeholder={value.length === 0 ? placeholder : ""}
           className="min-w-[80px] flex-1 border-none bg-transparent text-sm text-ink outline-none placeholder:text-muted"
         />

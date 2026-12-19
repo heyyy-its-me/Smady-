@@ -79,7 +79,8 @@ def test_lead_source_is_required_and_restricted_to_supported_values():
         leads_router.LeadsGenerateRequest(leadSource="other")
 
 
-def test_location_selections_reach_webhook(monkeypatch):
+@pytest.mark.parametrize("source", ["linkedin", "google_maps"])
+def test_location_selections_reach_webhook_for_each_source(monkeypatch, source):
     captured = {}
     monkeypatch.setattr(leads_router, "is_webhook_configured", lambda _kind: True)
 
@@ -99,10 +100,19 @@ def test_location_selections_reach_webhook(monkeypatch):
     monkeypatch.setattr(leads_router, "validate_location_selections", accept_locations)
     monkeypatch.setenv("PUBLIC_BACKEND_URL", "https://backend.example")
     request = leads_router.LeadsGenerateRequest(
-        leadSource="google_maps",
+        leadSource=source,
         countries=["India"],
-        cities=["Hyderabad"],
+        cities=["Bengaluru", "Hyderabad"],
+        targetIndustries=["Technology & Software"],
+        subIndustries=["B2B SaaS"],
+        roles=["Founder"],
+        companySize="50-200",
         locationSelections=[{
+            "countryCode": "IN",
+            "countryName": "India",
+            "cityId": 1277333,
+            "cityName": "Bengaluru",
+        }, {
             "countryCode": "IN",
             "countryName": "India",
             "cityId": 1269843,
@@ -113,11 +123,20 @@ def test_location_selections_reach_webhook(monkeypatch):
     asyncio.run(leads_router.generate_leads(request, {"id": "user-1", "customer_id": "customer-1"}, FakeDatabase()))
 
     assert captured["kind"] == "leads"
+    assert captured["payload"]["leadSource"] == source
     assert captured["payload"]["countries"] == ["India"]
     assert captured["payload"]["states"] == []
-    assert captured["payload"]["cities"] == ["Hyderabad"]
-    assert captured["payload"]["locationSelections"][0]["countryCode"] == "IN"
+    assert captured["payload"]["cities"] == ["Bengaluru", "Hyderabad"]
+    assert [row["cityName"] for row in captured["payload"]["locationSelections"]] == ["Bengaluru", "Hyderabad"]
+    assert captured["payload"]["targetIndustries"] == ["Technology & Software"]
+    assert captured["payload"]["subIndustries"] == ["B2B SaaS"]
+    assert captured["payload"]["roles"] == ["Founder"]
+    assert captured["payload"]["companySize"] == "50-200"
     assert captured["payload"]["leadCount"] == 75
+    assert captured["payload"]["request_id"]
+    assert captured["payload"]["user_id"] == "user-1"
+    assert captured["payload"]["customer_id"] == "customer-1"
+    assert captured["payload"]["callback_url"] == "https://backend.example/api/leads/callback"
 
 
 def test_webhook_rejection_does_not_return_pending(monkeypatch):

@@ -1,6 +1,6 @@
 export type LeadLocationCountry = { name: string; code: string; geonameId: number };
 export type LeadLocationRegion = { name: string; code: string; geonameId: number; countryCode: string };
-export type LeadLocationCity = { name: string; geonameId: number; countryCode: string; adminCode1?: string; adminName1?: string };
+export type LeadLocationCity = { name: string; geonameId?: number; countryCode: string; adminCode1?: string; adminName1?: string };
 export type LeadLocationOption = {
   label: string;
   key: string;
@@ -22,6 +22,12 @@ export type LeadLocationPayload = {
 };
 export function findUniqueExactLocationOption(options: string[], query: string): string | null;
 export function hasUncommittedLocationQuery(query: string): boolean;
+export function resolveCityQueryCommit(
+  query: string,
+  cityOptions: Array<LeadLocationOption & { custom?: boolean }>,
+  selectedCountryRows: LeadLocationCountry[],
+  selectedCities?: string[],
+): { ok: boolean; reason?: string; duplicate?: boolean; label?: string; custom?: boolean; option?: LeadLocationOption & { custom?: boolean } };
 export function buildLeadLocationPayload(input: {
   selectedCountries: string[];
   selectedCountryRows: LeadLocationCountry[];
@@ -33,8 +39,11 @@ export function resolveLocationCountries(
   loadCountries: () => Promise<{ countries?: unknown }>,
   fallbackCountryNames: string[],
   globalLabel?: string,
+  fallbackCountryRows?: Array<{ name: string; code: string; geonameId: number }>,
 ): Promise<{
   countries: Array<{ name: string; code: string; geonameId: number }>;
   options: string[];
   dynamicAvailable: boolean;
+  error: string;
 }>;
+export function locationLookupError(error: unknown): string;

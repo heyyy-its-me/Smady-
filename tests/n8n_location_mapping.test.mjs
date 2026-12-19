@@ -136,10 +136,14 @@ function runMaps({ countries = [], states = [], cities = [], selections = [], lo
   return prep($)[0].json;
 }
 
-function runLinkedIn(body) {
+function runLinkedInAll(body) {
   const parsed = parseIcp({ item: { json: { body } } });
   const $ = () => ({ first: () => ({ json: parsed }) });
-  return prepareLinkedIn($)[0].json;
+  return prepareLinkedIn($).map((row) => row.json);
+}
+
+function runLinkedIn(body) {
+  return runLinkedInAll(body)[0];
 }
 
 test("India country and city reach supported Google Maps fields", () => {
@@ -152,6 +156,22 @@ test("India country and city reach supported Google Maps fields", () => {
   assert.equal("state" in result.gmaps_input, false);
   assert.equal(result.gmaps_input.city, "Hyderabad");
   assert.equal("queries" in result.gmaps_input, false);
+});
+
+test("India multi-city Google Maps input preserves both country-qualified searches", () => {
+  const result = runMaps({
+    countries: ["India"],
+    cities: ["Bengaluru", "Hyderabad"],
+    selections: [
+      { countryCode: "IN", countryName: "India", cityId: 1277333, cityName: "Bengaluru" },
+      { countryCode: "IN", countryName: "India", cityId: 1269843, cityName: "Hyderabad" },
+    ],
+  });
+  assert.deepEqual(result.gmaps_input.searchStringsArray, [
+    "hospitals in Bengaluru, India", "hospitals in Hyderabad, India",
+  ]);
+  assert.equal("city" in result.gmaps_input, false);
+  assert.equal("countryCode" in result.gmaps_input, false);
 });
 
 test("UAE multi-city searches retain each city and country association", () => {
@@ -199,16 +219,20 @@ test("LinkedIn actor payloads retain country, state, and city-specific field nam
   const prepared = runLinkedIn({
     leadSource: "linkedin",
     countries: ["India"],
-    cities: ["Hyderabad"],
+    cities: ["Bengaluru", "Hyderabad"],
+    locationSelections: [
+      { countryCode: "IN", countryName: "India", cityName: "Bengaluru", cityId: 1277333 },
+      { countryCode: "IN", countryName: "India", cityName: "Hyderabad", cityId: 1269843 },
+    ],
     industries: ["Healthcare"],
     subIndustries: ["Hospitals"],
   });
   assert.deepEqual(prepared.pipelineInput.personLocationCountryIncludes, ["India"]);
-  assert.deepEqual(prepared.pipelineInput.personLocationCityIncludes, ["Hyderabad"]);
+  assert.deepEqual(prepared.pipelineInput.personLocationCityIncludes, ["Bengaluru", "Hyderabad"]);
   assert.deepEqual(prepared.codeCrafterInput.contact_location, ["india"]);
-  assert.deepEqual(prepared.codeCrafterInput.contact_city, ["Hyderabad"]);
+  assert.deepEqual(prepared.codeCrafterInput.contact_city, ["Bengaluru", "Hyderabad"]);
 
-  const multiCountry = runLinkedIn({
+  const multiCountry = runLinkedInAll({
     leadSource: "linkedin",
     countries: ["Canada", "United Arab Emirates"],
     cities: ["Toronto", "Dubai"],
@@ -219,10 +243,10 @@ test("LinkedIn actor payloads retain country, state, and city-specific field nam
       { countryCode: "AE", countryName: "United Arab Emirates", cityName: "Dubai", cityId: 292223 },
     ],
   });
-  assert.deepEqual(multiCountry.pipelineInput.personLocationCountryIncludes, ["Canada", "United Arab Emirates"]);
-  assert.deepEqual(multiCountry.pipelineInput.personLocationCityIncludes, ["Toronto", "Dubai"]);
-  assert.deepEqual(multiCountry.codeCrafterInput.contact_location, ["canada", "united arab emirates"]);
-  assert.deepEqual(multiCountry.codeCrafterInput.contact_city, ["Toronto", "Dubai"]);
+  assert.deepEqual(multiCountry.map((row) => row.pipelineInput.personLocationCountryIncludes), [["Canada"], ["United Arab Emirates"]]);
+  assert.deepEqual(multiCountry.map((row) => row.pipelineInput.personLocationCityIncludes), [["Toronto"], ["Dubai"]]);
+  assert.deepEqual(multiCountry.map((row) => row.codeCrafterInput.contact_location), [["canada", "united arab emirates"], ["canada", "united arab emirates"]]);
+  assert.deepEqual(multiCountry.map((row) => row.codeCrafterInput.contact_city), [["Toronto", "Dubai"], ["Toronto", "Dubai"]]);
 
   const countryOnly = runLinkedIn({
     leadSource: "linkedin",

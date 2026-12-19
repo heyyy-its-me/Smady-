@@ -1,52 +1,93 @@
-"""Authenticated location lookup backed by GeoNames.
+"""Authenticated country, region, and city lookup from a bundled GeoNames snapshot.
 
-The GeoNames username is sent only from the backend. Responses are cached in
-process for 12 hours to avoid repeatedly consuming the upstream request quota.
+The API uses the GeoNames ``cities1000`` export and its country/admin-code files.
+Runtime lookups have no upstream network or GeoNames-account dependency. See
+``backend/data/geonames/README.md`` for attribution and snapshot details.
 """
-import os
+from collections import defaultdict
+from functools import lru_cache
+from pathlib import Path
 import re
-import time
-from typing import Any
+import zipfile
 
-import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from auth import get_current_user
 
 router = APIRouter(prefix="/api/locations", tags=["locations"])
-GEONAMES_BASE_URL = "https://secure.geonames.org"
-CACHE_SECONDS = 12 * 60 * 60
-_cache: dict[str, tuple[float, Any]] = {}
+DATA_DIR = Path(__file__).resolve().parents[1] / "data" / "geonames"
 _COUNTRY_CODE = re.compile(r"^[A-Z]{2}$")
 
 
-def _cached(key: str):
-    entry = _cache.get(key)
-    if entry and entry[0] > time.monotonic():
-        return entry[1]
-    return None
+@lru_cache(maxsize=1)
+def _location_catalog():
+    """Load the small GeoNames city subset once and index it by country."""
+    countries: dict[str, dict] = {}
+    country_file = DATA_DIR / "countryInfo.txt"
+    if not country_file.is_file():
+        raise RuntimeError("Bundled GeoNames country data is missing")
+    with country_file.open(encoding="utf-8") as stream:
+        for line in stream:
+            if not line.strip() or line.startswith("#"):
+                continue
+            fields = line.rstrip("\r\n").split("\t")
+            if len(fields) <= 16:
+                continue
+            code, name = fields[0].upper(), fields[4]
+            if _COUNTRY_CODE.fullmatch(code) and name and fields[16].isdigit():
+                countries[code] = {
+                    "name": name,
+                    "code": code,
+                    "geonameId": int(fields[16]),
+                }
 
+    regions_by_country: dict[str, dict[str, dict]] = defaultdict(dict)
+    region_file = DATA_DIR / "admin1CodesASCII.txt"
+    if not region_file.is_file():
+        raise RuntimeError("Bundled GeoNames region data is missing")
+    with region_file.open(encoding="utf-8") as stream:
+        for line in stream:
+            fields = line.rstrip("\r\n").split("\t")
+            if len(fields) < 4:
+                continue
+            country_code, separator, region_code = fields[0].partition(".")
+            if not separator or country_code not in countries or not region_code or not fields[1]:
+                continue
+            regions_by_country[country_code][region_code] = {
+                "name": fields[1],
+                "code": region_code,
+                "geonameId": int(fields[3]) if fields[3].isdigit() else None,
+                "countryCode": country_code,
+            }
 
-def _remember(key: str, value: Any):
-    _cache[key] = (time.monotonic() + CACHE_SECONDS, value)
-    return value
+    cities_by_country: dict[str, list[tuple]] = defaultdict(list)
+    cities_archive = DATA_DIR / "cities1000.zip"
+    if not cities_archive.is_file():
+        raise RuntimeError("Bundled GeoNames city data is missing")
+    with zipfile.ZipFile(cities_archive) as archive:
+        with archive.open("cities1000.txt") as stream:
+            for raw_line in stream:
+                fields = raw_line.decode("utf-8").rstrip("\r\n").split("\t")
+                if len(fields) < 15 or fields[6] != "P":
+                    continue
+                geoname_id, name, country_code = fields[0], fields[1], fields[8].upper()
+                if not geoname_id.isdigit() or not name or country_code not in countries:
+                    continue
+                admin_code = fields[10]
+                region = regions_by_country.get(country_code, {}).get(admin_code)
+                try:
+                    population = int(fields[14] or 0)
+                except ValueError:
+                    population = 0
+                cities_by_country[country_code].append((
+                    int(geoname_id), name, country_code, admin_code,
+                    region["name"] if region else "", population, name.casefold(),
+                ))
 
+    for rows in cities_by_country.values():
+        rows.sort(key=lambda row: (-row[5], row[1].casefold(), row[0]))
 
-async def _geonames(path: str, params: dict[str, Any]) -> dict:
-    username = os.environ.get("GEONAMES_USERNAME", "").strip()
-    if not username:
-        raise HTTPException(status_code=503, detail="Location lookup is not configured")
-    request_params = {**params, "username": username, "style": "FULL"}
-    try:
-        async with httpx.AsyncClient(timeout=10) as client:
-            response = await client.get(f"{GEONAMES_BASE_URL}/{path}", params=request_params)
-            response.raise_for_status()
-            data = response.json()
-    except (httpx.HTTPError, ValueError) as exc:
-        raise HTTPException(status_code=502, detail="Location provider is unavailable") from exc
-    if "status" in data:
-        raise HTTPException(status_code=502, detail="Location provider rejected the lookup")
-    return data
+    return countries, dict(regions_by_country), dict(cities_by_country)
 
 
 def _country_code(value: str) -> str:
@@ -56,126 +97,114 @@ def _country_code(value: str) -> str:
     return code
 
 
+def _country_record(code: str) -> dict:
+    code = _country_code(code)
+    country = _location_catalog()[0].get(code)
+    if not country:
+        raise HTTPException(status_code=404, detail="Country is not in the bundled location catalog")
+    return country
+
+
+def _regions(code: str) -> list[dict]:
+    _country_record(code)
+    rows = _location_catalog()[1].get(code, {})
+    return sorted(rows.values(), key=lambda row: row["name"].casefold())
+
+
 @router.get("/countries")
 async def list_countries(_user: dict = Depends(get_current_user)):
-    cached = _cached("countries")
-    if cached is not None:
-        return {"countries": cached}
-    data = await _geonames("countryInfoJSON", {})
-    countries = [
-        {"name": row["countryName"], "code": row["countryCode"].upper(), "geonameId": row["geonameId"]}
-        for row in data.get("geonames", [])
-        if row.get("countryName") and row.get("countryCode") and row.get("geonameId")
-    ]
-    countries.sort(key=lambda row: row["name"].casefold())
-    return {"countries": _remember("countries", countries)}
-
-
-async def _country_record(code: str) -> dict:
-    code = _country_code(code)
-    cached = _cached(f"country:{code}")
-    if cached is not None:
-        return cached
-    data = await _geonames("countryInfoJSON", {"country": code})
-    row = next((item for item in data.get("geonames", []) if item.get("countryCode", "").upper() == code), None)
-    if not row:
-        raise HTTPException(status_code=404, detail="Country not found")
-    return _remember(f"country:{code}", row)
-
-
-async def _regions(code: str) -> list[dict]:
-    code = _country_code(code)
-    cached = _cached(f"regions:{code}")
-    if cached is not None:
-        return cached
-    country = await _country_record(code)
-    data = await _geonames("childrenJSON", {"geonameId": country["geonameId"], "maxRows": 1000})
-    regions = [
-        {
-            "name": row.get("name", ""),
-            "code": row.get("adminCode1", ""),
-            "geonameId": row.get("geonameId"),
-            "countryCode": code,
-        }
-        for row in data.get("geonames", [])
-        if row.get("name") and row.get("adminCode1") and str(row.get("fcode", "")).startswith("ADM1")
-    ]
-    regions.sort(key=lambda row: row["name"].casefold())
-    return _remember(f"regions:{code}", regions)
+    countries = sorted(_location_catalog()[0].values(), key=lambda row: row["name"].casefold())
+    return {"countries": countries}
 
 
 @router.get("/regions")
 async def list_regions(countryCode: str = Query(...), _user: dict = Depends(get_current_user)):
-    return {"regions": await _regions(countryCode)}
+    return {"regions": _regions(countryCode)}
 
 
 @router.get("/cities")
 async def list_cities(
     countryCode: str = Query(...),
     adminCode1: str | None = Query(None, min_length=1, max_length=20),
+    q: str | None = Query(None, max_length=100),
+    maxRows: int = Query(200, ge=1, le=1000),
     _user: dict = Depends(get_current_user),
 ):
     code = _country_code(countryCode)
-    region = None
-    if adminCode1:
-        region_code = adminCode1.strip()
-        regions = await _regions(code)
-        region = next((row for row in regions if row["code"].casefold() == region_code.casefold()), None)
-        if not region:
-            raise HTTPException(status_code=422, detail="Region does not belong to the selected country")
-    country = await _country_record(code)
-    key = f"cities:{code}:{region['code'] if region else 'all'}"
-    cached = _cached(key)
-    if cached is not None:
-        return {"cities": cached}
-    params = {
-        # GeoNames requires a text query; country and feature filters scope results.
-        "q": country["countryName"],
-        "country": code,
-        "featureClass": "P",
-        "cities": "cities1000",
-        "maxRows": 1000,
-    }
-    if region:
-        params["adminCode1"] = region["code"]
-    data = await _geonames("searchJSON", params)
+    _country_record(code)
+    region_code = adminCode1.strip() if adminCode1 else None
+    if region_code and region_code.casefold() not in {row["code"].casefold() for row in _regions(code)}:
+        raise HTTPException(status_code=422, detail="Region does not belong to the selected country")
+
+    query = (q or "").strip().casefold()
+    rows = _location_catalog()[2].get(code, [])
+    matches = [
+        row for row in rows
+        if (not region_code or row[3].casefold() == region_code.casefold())
+        and (not query or query in row[6])
+    ]
+    if query:
+        matches.sort(key=lambda row: (0 if row[6].startswith(query) else 1, -row[5], row[1].casefold(), row[0]))
     cities = [
         {
-            "name": row.get("name", ""),
-            "geonameId": row.get("geonameId"),
-            "countryCode": code,
-            "adminCode1": row.get("adminCode1", ""),
-            "adminName1": row.get("adminName1", ""),
+            "name": row[1],
+            "geonameId": row[0],
+            "countryCode": row[2],
+            "adminCode1": row[3],
+            "adminName1": row[4],
         }
-        for row in data.get("geonames", [])
-        if row.get("name") and row.get("geonameId")
+        for row in matches[:maxRows]
     ]
-    cities.sort(key=lambda row: row["name"].casefold())
-    return {"cities": _remember(key, cities)}
+    return {"cities": cities}
 
 
-async def validate_location_selections(selections: list[dict[str, Any]]):
-    """Validate submitted IDs and parent codes against GeoNames before n8n runs."""
+async def validate_location_selections(selections: list[dict]):
+    """Validate submitted country/city IDs against the same offline catalog."""
+    countries, regions_by_country, cities_by_country = _location_catalog()
     for selection in selections:
         code = str(selection.get("countryCode", "")).upper()
         if code == "GLOBAL":
-            if selection.get("regionCode") or selection.get("cityId"):
+            if selection.get("regionCode") or selection.get("regionName") or selection.get("cityId") or selection.get("cityName"):
                 raise HTTPException(status_code=422, detail="Global targeting cannot include a region or city")
             continue
-        country = await _country_record(code)
-        if str(country.get("countryName", "")).casefold() != str(selection.get("countryName", "")).casefold():
-            raise HTTPException(status_code=422, detail="Selected country does not match its country code")
-        region_code = selection.get("regionCode")
-        region_name = selection.get("regionName")
-        if region_code:
-            region = next((row for row in await _regions(code) if row["code"].casefold() == str(region_code).casefold()), None)
-            if not region or region["name"].casefold() != str(region_name or "").casefold():
+        country = countries.get(code)
+        if not country:
+            raise HTTPException(status_code=422, detail="Selected country is not supported")
+        # Keep the established frontend display-name contract. The ISO code
+        # determines data ownership; countryName is the existing actor-facing label.
+        if not str(selection.get("countryName", "")).strip():
+            raise HTTPException(status_code=422, detail="Selected country name is required")
+
+        region_code = str(selection.get("regionCode") or "")
+        region_name = str(selection.get("regionName") or "")
+        if region_code or region_name:
+            region = regions_by_country.get(code, {}).get(region_code)
+            if not region or region["name"].casefold() != region_name.casefold():
                 raise HTTPException(status_code=422, detail="Selected region does not belong to the selected country")
+
+        city_name = str(selection.get("cityName") or "").strip()
         city_id = selection.get("cityId")
-        city_name = selection.get("cityName")
-        if city_id is not None:
-            if not city_name:
-                raise HTTPException(status_code=422, detail="A city selection must include its name")
-            cities = await list_cities(code, str(region_code) if region_code else None, {})
-            if not any(row["geonameId"] == city_id and row["name"].casefold() == str(city_name).casefold() for row in cities["cities"]):
-                raise HTTPException(status_code=422, detail="Selected city does not belong to the selected country")
+        if city_id is not None and not city_name:
+            raise HTTPException(status_code=422, detail="A city selection must include its name")
+        if city_name:
+            candidates = [
+                row for row in cities_by_country.get(code, [])
+                if row[1].casefold() == city_name.casefold()
+                and (not region_code or row[3].casefold() == region_code.casefold())
+            ]
+            if city_id is not None:
+                if not any(row[0] == city_id for row in candidates):
+                    raise HTTPException(status_code=422, detail="Selected city does not belong to the selected country")
+            elif len(candidates) == 1:
+                continue
+            elif len(candidates) > 1:
+                raise HTTPException(status_code=422, detail="City selection must include an unambiguous city ID")
+            elif any(
+                row[1].casefold() == city_name.casefold()
+                for other_code, rows in cities_by_country.items()
+                if other_code != code
+                for row in rows
+            ):
+                raise HTTPException(status_code=422, detail="Selected city exists in another country; choose a matching city suggestion")
+            # A name absent from the bundled snapshot is an explicitly scoped
+            # user-entered city; preserve it for the existing webhook contract.

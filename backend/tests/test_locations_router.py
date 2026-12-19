@@ -1,10 +1,11 @@
-"""Country, region, and city lookup coverage using mocked GeoNames responses."""
+"""Offline GeoNames country/region/city lookup and selection validation tests."""
 import asyncio
 import os
 import sys
 from pathlib import Path
 
 import pytest
+from fastapi import HTTPException
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND_DIR))
@@ -17,113 +18,60 @@ for key, value in {
 import routers.locations_router as locations_router  # noqa: E402
 
 
-@pytest.fixture(autouse=True)
-def clear_location_cache():
-    locations_router._cache.clear()
+def test_country_regions_and_cities_load_without_geonames_credentials(monkeypatch):
+    monkeypatch.delenv("GEONAMES_USERNAME", raising=False)
 
-
-def test_dynamic_india_and_uae_regions_and_cities(monkeypatch):
-    monkeypatch.setenv("GEONAMES_USERNAME", "test-user")
-    calls = []
-
-    async def fake_geonames(path, params):
-        calls.append((path, params))
-        if path == "countryInfoJSON" and not params.get("country"):
-            return {"geonames": [
-                {"countryName": "India", "countryCode": "IN", "geonameId": 1269750},
-                {"countryName": "United Arab Emirates", "countryCode": "AE", "geonameId": 290557},
-            ]}
-        if path == "countryInfoJSON":
-            return {"geonames": [{
-                "countryName": "India" if params["country"] == "IN" else "United Arab Emirates",
-                "countryCode": params["country"],
-                "geonameId": 1269750 if params["country"] == "IN" else 290557,
-            }]}
-        if path == "childrenJSON" and params["geonameId"] == 1269750:
-            return {"geonames": [
-                {"name": "Telangana", "adminCode1": "TG", "geonameId": 1255053, "fcode": "ADM1"},
-                {"name": "Andhra Pradesh", "adminCode1": "AP", "geonameId": 1278629, "fcode": "ADM1"},
-                {"name": "Delhi", "adminCode1": "DL", "geonameId": 1273294, "fcode": "ADM1"},
-            ]}
-        if path == "childrenJSON":
-            return {"geonames": [
-                {"name": "Dubai", "adminCode1": "03", "geonameId": 292224, "fcode": "ADM1"},
-                {"name": "Abu Dhabi", "adminCode1": "01", "geonameId": 292968, "fcode": "ADM1"},
-                {"name": "Sharjah", "adminCode1": "06", "geonameId": 292672, "fcode": "ADM1"},
-            ]}
-        if path == "searchJSON":
-            return {"geonames": [{
-                "name": params["q"], "geonameId": 292223,
-                "adminCode1": params.get("adminCode1", ""),
-            }]}
-        raise AssertionError((path, params))
-
-    monkeypatch.setattr(locations_router, "_geonames", fake_geonames)
     countries = asyncio.run(locations_router.list_countries({}))
-    assert {row["code"] for row in countries["countries"]} == {"IN", "AE"}
+    country_by_code = {row["code"]: row for row in countries["countries"]}
+    assert country_by_code["IN"]["name"] == "India"
+    assert country_by_code["AE"]["name"] == "United Arab Emirates"
+    assert country_by_code["CA"]["name"] == "Canada"
+    assert country_by_code["US"]["name"] == "United States"
 
-    india = asyncio.run(locations_router.list_regions("IN", {}))
-    assert {row["name"] for row in india["regions"]} == {"Telangana", "Andhra Pradesh", "Delhi"}
-    uae = asyncio.run(locations_router.list_regions("AE", {}))
-    assert {row["name"] for row in uae["regions"]} == {"Dubai", "Abu Dhabi", "Sharjah"}
-    cities = asyncio.run(locations_router.list_cities("AE", "03", {}))
-    assert cities["cities"][0]["countryCode"] == "AE"
-    assert cities["cities"][0]["adminCode1"] == "03"
-    assert any(path == "searchJSON" and params["country"] == "AE" and params["adminCode1"] == "03" for path, params in calls)
+    india_regions = {row["name"] for row in asyncio.run(locations_router.list_regions("IN", {}))["regions"]}
+    assert {"Telangana", "Andhra Pradesh", "Delhi"}.issubset(india_regions)
+    uae_regions = {row["name"] for row in asyncio.run(locations_router.list_regions("AE", {}))["regions"]}
+    assert {"Dubai", "Abu Dhabi", "Sharjah"}.issubset(uae_regions)
 
-
-def test_region_from_another_country_is_rejected(monkeypatch):
-    monkeypatch.setenv("GEONAMES_USERNAME", "test-user")
-
-    async def fake_geonames(path, params):
-        if path == "countryInfoJSON":
-            return {"geonames": [{"countryName": "India", "countryCode": "IN", "geonameId": 1}]}
-        if path == "childrenJSON":
-            return {"geonames": [{"name": "Telangana", "adminCode1": "TG", "geonameId": 2, "fcode": "ADM1"}]}
-        raise AssertionError(path)
-
-    monkeypatch.setattr(locations_router, "_geonames", fake_geonames)
-    with pytest.raises(Exception, match="Region does not belong"):
-        asyncio.run(locations_router.list_cities("IN", "03", {}))
+    examples = [("AE", "Dubai"), ("IN", "Hyderabad"), ("IN", "Bengaluru"), ("CA", "Toronto"), ("US", "New York City")]
+    for country_code, city_name in examples:
+        result = asyncio.run(locations_router.list_cities(country_code, None, city_name, 200, {}))
+        assert any(row["name"].casefold() == city_name.casefold() for row in result["cities"])
+        assert all(row["countryCode"] == country_code for row in result["cities"])
 
 
-def test_country_wide_city_lookup_returns_cities_without_region_selection(monkeypatch):
-    monkeypatch.setenv("GEONAMES_USERNAME", "test-user")
-    calls = []
-
-    async def fake_geonames(path, params):
-        calls.append((path, params))
-        if path == "countryInfoJSON":
-            return {"geonames": [{"countryName": "India", "countryCode": "IN", "geonameId": 1269750}]}
-        if path == "searchJSON":
-            return {"geonames": [
-                {"name": "Hyderabad", "geonameId": 1269843, "adminCode1": "TG", "adminName1": "Telangana"},
-                {"name": "Mumbai", "geonameId": 1275339, "adminCode1": "16", "adminName1": "Maharashtra"},
-            ]}
-        raise AssertionError((path, params))
-
-    monkeypatch.setattr(locations_router, "_geonames", fake_geonames)
-    result = asyncio.run(locations_router.list_cities("IN", None, {}))
-
-    assert [row["name"] for row in result["cities"]] == ["Hyderabad", "Mumbai"]
-    assert all(row["countryCode"] == "IN" for row in result["cities"])
-    assert {row["adminName1"] for row in result["cities"]} == {"Telangana", "Maharashtra"}
-    path, params = next(call for call in calls if call[0] == "searchJSON")
-    assert params["country"] == "IN"
-    assert "adminCode1" not in params
+def test_city_search_is_country_scoped_and_returns_region_metadata():
+    dubai = asyncio.run(locations_router.list_cities("AE", None, "Dubai", 200, {}))["cities"]
+    assert any(row["name"] == "Dubai" and row["adminName1"] == "Dubai" for row in dubai)
+    toronto = asyncio.run(locations_router.list_cities("CA", None, "Toronto", 200, {}))["cities"]
+    assert all(row["countryCode"] == "CA" for row in toronto)
 
 
-def test_city_selection_validates_without_region_code(monkeypatch):
-    monkeypatch.setenv("GEONAMES_USERNAME", "test-user")
+def test_country_only_lookup_is_bounded_and_region_filter_is_enforced():
+    cities = asyncio.run(locations_router.list_cities("IN", None, None, 20, {}))["cities"]
+    assert len(cities) == 20
+    assert all(row["countryCode"] == "IN" for row in cities)
 
-    async def fake_geonames(path, params):
-        if path == "countryInfoJSON":
-            return {"geonames": [{"countryName": "United Arab Emirates", "countryCode": "AE", "geonameId": 290557}]}
-        if path == "searchJSON":
-            return {"geonames": [{"name": "Dubai", "geonameId": 292223, "adminCode1": "03"}]}
-        raise AssertionError((path, params))
+    telangana = asyncio.run(locations_router.list_regions("IN", {}))["regions"]
+    region_code = next(row["code"] for row in telangana if row["name"] == "Telangana")
+    region_cities = asyncio.run(locations_router.list_cities("IN", region_code, "Hyderabad", 50, {}))["cities"]
+    assert any(row["name"] == "Hyderabad" for row in region_cities)
+    with pytest.raises(HTTPException, match="Region does not belong"):
+        asyncio.run(locations_router.list_cities("IN", "ZZ", None, 50, {}))
 
-    monkeypatch.setattr(locations_router, "_geonames", fake_geonames)
+
+def test_location_selection_rejects_country_city_mismatch():
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(locations_router.validate_location_selections([{
+            "countryCode": "IN",
+            "countryName": "India",
+            "cityId": 292223,
+            "cityName": "Dubai",
+        }]))
+    assert error.value.status_code == 422
+
+
+def test_location_selection_preserves_existing_display_label():
     asyncio.run(locations_router.validate_location_selections([{
         "countryCode": "AE",
         "countryName": "United Arab Emirates",
@@ -132,7 +80,22 @@ def test_city_selection_validates_without_region_code(monkeypatch):
     }]))
 
 
-def test_geonames_credential_is_required_server_side(monkeypatch):
-    monkeypatch.delenv("GEONAMES_USERNAME", raising=False)
-    with pytest.raises(Exception, match="Location lookup is not configured"):
-        asyncio.run(locations_router._geonames("countryInfoJSON", {}))
+def test_location_selection_rejects_known_city_id_from_another_country():
+    with pytest.raises(HTTPException, match="does not belong"):
+        asyncio.run(locations_router.validate_location_selections([{
+            "countryCode": "IN", "countryName": "India", "cityId": 292223, "cityName": "Dubai",
+        }]))
+
+
+def test_location_selection_accepts_explicit_unknown_city_with_country_association():
+    asyncio.run(locations_router.validate_location_selections([{
+        "countryCode": "IN", "countryName": "India", "cityName": "New Locality Not In Snapshot",
+    }]))
+
+
+def test_global_targeting_cannot_include_a_city():
+    with pytest.raises(HTTPException, match="Global targeting cannot include"):
+        asyncio.run(locations_router.validate_location_selections([{
+            "countryCode": "GLOBAL", "countryName": "Global",
+            "cityId": 292223, "cityName": "Dubai",
+        }]))

@@ -15,10 +15,12 @@ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW`.split(/\s+/);
 
 const displayNames = new Intl.DisplayNames(["en"], { type: "region" });
 
-export const LEAD_COUNTRIES = countryCodes
-  .map((code) => displayNames.of(code))
-  .filter((name): name is string => Boolean(name))
-  .sort((a, b) => a.localeCompare(b, "en"));
+export const LEAD_COUNTRY_RECORDS = countryCodes
+  .map((code) => ({ code, name: displayNames.of(code) }))
+  .filter((country): country is { code: string; name: string } => Boolean(country.name))
+  .sort((a, b) => a.name.localeCompare(b.name, "en"));
+
+export const LEAD_COUNTRIES = LEAD_COUNTRY_RECORDS.map(({ name }) => name);
 
 export const LEAD_COUNTRY_SEARCH_ALIASES: Record<string, string[]> = {
   "United Arab Emirates": ["UAE", "United Arab Emirates (UAE)"],
