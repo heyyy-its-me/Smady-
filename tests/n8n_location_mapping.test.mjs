@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { buildLeadLocationPayload } from "../frontend/src/lib/leadLocationPayload.mjs";
+import { buildLeadLocationPayload, findUniqueExactLocationOption } from "../frontend/src/lib/leadLocationPayload.mjs";
 
 const workflow = JSON.parse(readFileSync(new URL("../n8n_workflows/Lead Management V2 with Google Maps (sanitized).json", import.meta.url), "utf8"));
 const parseNode = workflow.nodes.find((entry) => entry.name === "Parse ICP Payload");
@@ -43,6 +43,35 @@ test("country and city payloads retain correct country associations", () => {
       cityName: city.city.name,
     }]);
   }
+});
+
+test("typed exact city query commits on blur and serializes into the generate request", () => {
+  const cases = [
+    [country("United Arab Emirates", "AE", 290557), cityOption("Dubai", country("United Arab Emirates", "AE", 290557), 292223)],
+    [country("India", "IN", 1269750), cityOption("Hyderabad", country("India", "IN", 1269750), 1269843)],
+    [country("Canada", "CA", 6251999), cityOption("Toronto", country("Canada", "CA", 6251999), 6167865)],
+  ];
+
+  for (const [countryRow, city] of cases) {
+    // Reproduces the screenshot: visible input text is not yet a selected value.
+    const uncommitted = frontendPayload([countryRow], []);
+    assert.deepEqual(uncommitted.cities, []);
+    assert.deepEqual(uncommitted.locationSelections, [{ countryCode: countryRow.code, countryName: countryRow.name }]);
+
+    // Blur caused by clicking Generate commits a unique exact suggestion before submit.
+    const committedLabel = findUniqueExactLocationOption([city.label], city.city.name);
+    assert.equal(committedLabel, city.label);
+    const requestPayload = frontendPayload([countryRow], [city]);
+    assert.deepEqual(requestPayload.cities, [city.city.name]);
+    assert.deepEqual(requestPayload.locationSelections, [{
+      countryCode: countryRow.code,
+      countryName: countryRow.name,
+      cityId: city.city.geonameId,
+      cityName: city.city.name,
+    }]);
+  }
+
+  assert.equal(findUniqueExactLocationOption(["Dubai · UAE", "Dubai · Canada"], "Dubai"), null);
 });
 
 test("multiple countries and cities serialize every city under its country", () => {

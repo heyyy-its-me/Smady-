@@ -1,5 +1,16 @@
 const GLOBAL = "Global (all countries)";
 
+/** Resolve a typed city name only when it identifies one available suggestion. */
+export function findUniqueExactLocationOption(options, query) {
+  const normalizedQuery = query.trim().toLocaleLowerCase();
+  if (!normalizedQuery) return null;
+  const matches = options.filter((option) => {
+    const name = option.split(" · ", 1)[0].trim().toLocaleLowerCase();
+    return name === normalizedQuery || option.trim().toLocaleLowerCase() === normalizedQuery;
+  });
+  return matches.length === 1 ? matches[0] : null;
+}
+
 /** Keep country selection usable when the authenticated location service is down. */
 export async function resolveLocationCountries(loadCountries, fallbackCountryNames, globalLabel = GLOBAL) {
   let countries = [];

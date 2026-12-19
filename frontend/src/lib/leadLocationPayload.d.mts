@@ -20,6 +20,7 @@ export type LeadLocationPayload = {
     cityName?: string;
   }>;
 };
+export function findUniqueExactLocationOption(options: string[], query: string): string | null;
 export function buildLeadLocationPayload(input: {
   selectedCountries: string[];
   selectedCountryRows: LeadLocationCountry[];

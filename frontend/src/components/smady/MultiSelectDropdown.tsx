@@ -5,6 +5,7 @@ import type { LucideIcon } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { cn, slug } from "@/lib/utils";
 import { matchesOptionSearch } from "@/lib/multiSelectSearch";
+import { findUniqueExactLocationOption } from "@/lib/leadLocationPayload.mjs";
 
 interface MultiSelectDropdownProps {
   options: string[];
@@ -15,9 +16,10 @@ interface MultiSelectDropdownProps {
   icon?: LucideIcon;
   testId?: string;
   searchAliases?: Record<string, string[]>;
+  commitUniqueExactMatchOnBlur?: boolean;
 }
 
-export function MultiSelectDropdown({ options, value, onChange, label, placeholder = "Type or select...", icon: Icon, testId, searchAliases = {} }: MultiSelectDropdownProps) {
+export function MultiSelectDropdown({ options, value, onChange, label, placeholder = "Type or select...", icon: Icon, testId, searchAliases = {}, commitUniqueExactMatchOnBlur = false }: MultiSelectDropdownProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const ref = useRef<HTMLDivElement>(null);
@@ -108,6 +110,14 @@ export function MultiSelectDropdown({ options, value, onChange, label, placehold
             setQuery(e.target.value);
             setOpen(true);
           }}
+          onBlur={() => {
+            if (!commitUniqueExactMatchOnBlur || !query.trim()) return;
+            const match = findUniqueExactLocationOption(available, query);
+            if (match) {
+              onChange([...value, match]);
+              setQuery("");
+            }
+          }}
           onFocus={() => setOpen(true)}
           placeholder={value.length === 0 ? placeholder : ""}
           className="min-w-[80px] flex-1 border-none bg-transparent text-sm text-ink outline-none placeholder:text-muted"
@@ -123,6 +133,7 @@ export function MultiSelectDropdown({ options, value, onChange, label, placehold
             <button
               key={opt}
               type="button"
+              onMouseDown={(e) => e.preventDefault()}
               onClick={(e) => {
                 e.stopPropagation();
                 addTag(opt);

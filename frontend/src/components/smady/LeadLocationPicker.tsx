@@ -126,7 +126,7 @@ export function LeadLocationPicker({ onChange, initialCountries = [] }: { onChan
     <div className="grid gap-3 sm:grid-cols-2">
       <MultiSelectDropdown icon={Globe2} label="Countries" placeholder={loadingCountries ? "Loading countries..." : "Select countries or Global..."} options={countryOptions} value={selectedCountries} onChange={handleCountries} testId="leads-countries-select" />
       <div className="sm:col-span-2">
-        <MultiSelectDropdown icon={MapPin} label="Cities" placeholder={loadingCities ? "Loading cities..." : selectedCountries.length ? "Select countries first to load cities..." : "Select a country first..."} options={cityOptions.map((option) => option.label)} value={selectedCities} onChange={setSelectedCities} testId="leads-cities-select" />
+        <MultiSelectDropdown icon={MapPin} label="Cities" placeholder={loadingCities ? "Loading cities..." : selectedCountries.length ? "Select countries first to load cities..." : "Select a country first..."} options={cityOptions.map((option) => option.label)} value={selectedCities} onChange={setSelectedCities} testId="leads-cities-select" commitUniqueExactMatchOnBlur />
       </div>
       <p className="sm:col-span-2 text-[11px] text-muted">
         Location data from <a className="underline" href="https://www.geonames.org/" target="_blank" rel="noreferrer">GeoNames</a>.
