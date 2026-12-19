@@ -101,13 +101,10 @@ def test_location_selections_reach_webhook(monkeypatch):
     request = leads_router.LeadsGenerateRequest(
         leadSource="google_maps",
         countries=["India"],
-        states=["Telangana"],
         cities=["Hyderabad"],
         locationSelections=[{
             "countryCode": "IN",
             "countryName": "India",
-            "regionCode": "TG",
-            "regionName": "Telangana",
             "cityId": 1269843,
             "cityName": "Hyderabad",
         }],
@@ -116,6 +113,6 @@ def test_location_selections_reach_webhook(monkeypatch):
 
     assert captured["kind"] == "leads"
     assert captured["payload"]["countries"] == ["India"]
-    assert captured["payload"]["states"] == ["Telangana"]
+    assert captured["payload"]["states"] == []
     assert captured["payload"]["cities"] == ["Hyderabad"]
     assert captured["payload"]["locationSelections"][0]["countryCode"] == "IN"

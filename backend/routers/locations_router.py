@@ -112,38 +112,40 @@ async def list_regions(countryCode: str = Query(...), _user: dict = Depends(get_
 @router.get("/cities")
 async def list_cities(
     countryCode: str = Query(...),
-    adminCode1: str = Query(..., min_length=1, max_length=20),
+    adminCode1: str | None = Query(None, min_length=1, max_length=20),
     _user: dict = Depends(get_current_user),
 ):
     code = _country_code(countryCode)
-    region_code = adminCode1.strip()
-    regions = await _regions(code)
-    region = next((row for row in regions if row["code"].casefold() == region_code.casefold()), None)
-    if not region:
-        raise HTTPException(status_code=422, detail="Region does not belong to the selected country")
-    key = f"cities:{code}:{region['code']}"
+    region = None
+    if adminCode1:
+        region_code = adminCode1.strip()
+        regions = await _regions(code)
+        region = next((row for row in regions if row["code"].casefold() == region_code.casefold()), None)
+        if not region:
+            raise HTTPException(status_code=422, detail="Region does not belong to the selected country")
+    country = await _country_record(code)
+    key = f"cities:{code}:{region['code'] if region else 'all'}"
     cached = _cached(key)
     if cached is not None:
         return {"cities": cached}
-    data = await _geonames(
-        "searchJSON",
-        {
-            # Querying the country name matches the country attribute on its
-            # populated places while satisfying GeoNames' required text query.
-            "q": (await _country_record(code))["countryName"],
-            "country": code,
-            "adminCode1": region["code"],
-            "featureClass": "P",
-            "cities": "cities1000",
-            "maxRows": 1000,
-        },
-    )
+    params = {
+        # GeoNames requires a text query; country and feature filters scope results.
+        "q": country["countryName"],
+        "country": code,
+        "featureClass": "P",
+        "cities": "cities1000",
+        "maxRows": 1000,
+    }
+    if region:
+        params["adminCode1"] = region["code"]
+    data = await _geonames("searchJSON", params)
     cities = [
         {
             "name": row.get("name", ""),
             "geonameId": row.get("geonameId"),
             "countryCode": code,
-            "adminCode1": region["code"],
+            "adminCode1": row.get("adminCode1", ""),
+            "adminName1": row.get("adminName1", ""),
         }
         for row in data.get("geonames", [])
         if row.get("name") and row.get("geonameId")
@@ -172,8 +174,8 @@ async def validate_location_selections(selections: list[dict[str, Any]]):
         city_id = selection.get("cityId")
         city_name = selection.get("cityName")
         if city_id is not None:
-            if not region_code or not city_name:
-                raise HTTPException(status_code=422, detail="A city selection must include its region")
-            cities = await list_cities(code, str(region_code), {})
+            if not city_name:
+                raise HTTPException(status_code=422, detail="A city selection must include its name")
+            cities = await list_cities(code, str(region_code) if region_code else None, {})
             if not any(row["geonameId"] == city_id and row["name"].casefold() == str(city_name).casefold() for row in cities["cities"]):
-                raise HTTPException(status_code=422, detail="Selected city does not belong to the selected region")
+                raise HTTPException(status_code=422, detail="Selected city does not belong to the selected country")

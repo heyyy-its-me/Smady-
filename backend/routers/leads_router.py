@@ -51,8 +51,6 @@ class LeadsGenerateRequest(BaseModel):
         for selected in self.locationSelections:
             if selected.countryName.casefold() not in country_names:
                 raise ValueError("locationSelections country must match countries")
-            if selected.cityName and not (selected.regionCode and selected.regionName):
-                raise ValueError("A city selection must include its region")
             if selected.regionName and selected.regionName.casefold() not in state_names:
                 raise ValueError("locationSelections region must match states")
             if selected.cityName and selected.cityName.casefold() not in city_names:

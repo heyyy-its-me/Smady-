@@ -86,6 +86,51 @@ def test_region_from_another_country_is_rejected(monkeypatch):
         asyncio.run(locations_router.list_cities("IN", "03", {}))
 
 
+def test_country_wide_city_lookup_returns_cities_without_region_selection(monkeypatch):
+    monkeypatch.setenv("GEONAMES_USERNAME", "test-user")
+    calls = []
+
+    async def fake_geonames(path, params):
+        calls.append((path, params))
+        if path == "countryInfoJSON":
+            return {"geonames": [{"countryName": "India", "countryCode": "IN", "geonameId": 1269750}]}
+        if path == "searchJSON":
+            return {"geonames": [
+                {"name": "Hyderabad", "geonameId": 1269843, "adminCode1": "TG", "adminName1": "Telangana"},
+                {"name": "Mumbai", "geonameId": 1275339, "adminCode1": "16", "adminName1": "Maharashtra"},
+            ]}
+        raise AssertionError((path, params))
+
+    monkeypatch.setattr(locations_router, "_geonames", fake_geonames)
+    result = asyncio.run(locations_router.list_cities("IN", None, {}))
+
+    assert [row["name"] for row in result["cities"]] == ["Hyderabad", "Mumbai"]
+    assert all(row["countryCode"] == "IN" for row in result["cities"])
+    assert {row["adminName1"] for row in result["cities"]} == {"Telangana", "Maharashtra"}
+    path, params = next(call for call in calls if call[0] == "searchJSON")
+    assert params["country"] == "IN"
+    assert "adminCode1" not in params
+
+
+def test_city_selection_validates_without_region_code(monkeypatch):
+    monkeypatch.setenv("GEONAMES_USERNAME", "test-user")
+
+    async def fake_geonames(path, params):
+        if path == "countryInfoJSON":
+            return {"geonames": [{"countryName": "United Arab Emirates", "countryCode": "AE", "geonameId": 290557}]}
+        if path == "searchJSON":
+            return {"geonames": [{"name": "Dubai", "geonameId": 292223, "adminCode1": "03"}]}
+        raise AssertionError((path, params))
+
+    monkeypatch.setattr(locations_router, "_geonames", fake_geonames)
+    asyncio.run(locations_router.validate_location_selections([{
+        "countryCode": "AE",
+        "countryName": "United Arab Emirates",
+        "cityId": 292223,
+        "cityName": "Dubai",
+    }]))
+
+
 def test_geonames_credential_is_required_server_side(monkeypatch):
     monkeypatch.delenv("GEONAMES_USERNAME", raising=False)
     with pytest.raises(Exception, match="Location lookup is not configured"):

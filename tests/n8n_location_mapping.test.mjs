@@ -8,27 +8,92 @@ const parseNode = workflow.nodes.find((entry) => entry.name === "Parse ICP Paylo
 const parseIcp = new Function("$input", parseNode.parameters.jsCode);
 const node = workflow.nodes.find((entry) => entry.name === "Prepare Google Maps Params");
 const prep = new Function("$", node.parameters.jsCode);
+const linkedinNode = workflow.nodes.find((entry) => entry.name === "Prepare Search Parameters");
+const prepareLinkedIn = new Function("$", linkedinNode.parameters.jsCode);
 
-test("frontend location selection serializes UAE city paths with country and region metadata", () => {
-  const country = { name: "United Arab Emirates", code: "AE", geonameId: 290557 };
-  const region = { name: "Abu Dhabi", code: "01", geonameId: 292968, countryCode: "AE" };
-  const city = { name: "Abu Dhabi", geonameId: 292968, countryCode: "AE", adminCode1: "01" };
-  const regionOption = { label: "Abu Dhabi · United Arab Emirates", key: "AE:01", region, country };
-  const cityOption = { label: "Abu Dhabi · Abu Dhabi, United Arab Emirates", key: "292968", city, region, country };
-  const payload = buildLeadLocationPayload({
-    selectedCountries: [country.name], selectedCountryRows: [country],
-    selectedRegions: [regionOption.label], regionOptions: [regionOption],
-    selectedCities: [cityOption.label], cityOptions: [cityOption],
+const country = (name, code, geonameId) => ({ name, code, geonameId });
+const cityOption = (name, countryRow, geonameId, adminCode1 = "") => {
+  const city = { name, countryCode: countryRow.code, geonameId, adminCode1 };
+  return { label: `${name} · ${countryRow.name}`, key: String(geonameId), city, country: countryRow };
+};
+const frontendPayload = (countryRows, selectedCityOptions = []) => buildLeadLocationPayload({
+  selectedCountries: countryRows.map((row) => row.name),
+  selectedCountryRows: countryRows,
+  selectedCities: selectedCityOptions.map((option) => option.label),
+  cityOptions: selectedCityOptions,
+});
+
+test("country and city payloads retain correct country associations", () => {
+  const cases = [
+    [country("India", "IN", 1269750), cityOption("Hyderabad", country("India", "IN", 1269750), 1269843)],
+    [country("United Arab Emirates", "AE", 290557), cityOption("Dubai", country("United Arab Emirates", "AE", 290557), 292223)],
+    [country("Canada", "CA", 6251999), cityOption("Toronto", country("Canada", "CA", 6251999), 6167865)],
+    [country("United States", "US", 6252001), cityOption("New York", country("United States", "US", 6252001), 5128581)],
+  ];
+
+  for (const [countryRow, city] of cases) {
+    const payload = frontendPayload([countryRow], [city]);
+    assert.deepEqual(payload.countries, [countryRow.name]);
+    assert.deepEqual(payload.cities, [city.city.name]);
+    assert.deepEqual(payload.states, []);
+    assert.deepEqual(payload.locationSelections, [{
+      countryCode: countryRow.code,
+      countryName: countryRow.name,
+      cityId: city.city.geonameId,
+      cityName: city.city.name,
+    }]);
+  }
+});
+
+test("multiple countries and cities serialize every city under its country", () => {
+  const india = country("India", "IN", 1269750);
+  const canada = country("Canada", "CA", 6251999);
+  const hyderabad = cityOption("Hyderabad", india, 1269843);
+  const toronto = cityOption("Toronto", canada, 6167865);
+  const mumbai = cityOption("Mumbai", india, 1275339);
+  const payload = frontendPayload([india, canada], [hyderabad, toronto, mumbai]);
+
+  assert.deepEqual(payload.cities, ["Hyderabad", "Toronto", "Mumbai"]);
+  assert.deepEqual(payload.locationSelections.map(({ countryCode, cityName }) => [countryCode, cityName]), [
+    ["IN", "Hyderabad"], ["IN", "Mumbai"], ["CA", "Toronto"],
+  ]);
+  const maps = runMaps({
+    countries: payload.countries,
+    cities: payload.cities,
+    locationSelections: payload.locationSelections,
   });
-  assert.deepEqual(payload.countries, ["United Arab Emirates"]);
-  assert.deepEqual(payload.states, ["Abu Dhabi"]);
-  assert.deepEqual(payload.cities, ["Abu Dhabi"]);
-  assert.equal(payload.locationSelections[0].countryCode, "AE");
-  assert.equal(payload.locationSelections[0].regionCode, "01");
-  const mapped = runMaps({ ...payload, leadSource: "google_maps" });
-  assert.equal(mapped.gmaps_input.countryCode, "ae");
-  assert.equal(mapped.gmaps_input.state, "Abu Dhabi");
-  assert.equal(mapped.gmaps_input.city, "Abu Dhabi");
+  assert.equal(maps.gmaps_input.searchStringsArray.length, 3);
+  assert.ok(maps.gmaps_input.searchStringsArray.some((query) => /Hyderabad, India/.test(query)));
+  assert.ok(maps.gmaps_input.searchStringsArray.some((query) => /Toronto, Canada/.test(query)));
+  assert.ok(maps.gmaps_input.searchStringsArray.some((query) => /Mumbai, India/.test(query)));
+});
+
+test("country-only search and Global preserve their expected scopes", () => {
+  const canada = country("Canada", "CA", 6251999);
+  const countryOnly = frontendPayload([canada]);
+  assert.deepEqual(countryOnly.cities, []);
+  assert.deepEqual(countryOnly.locationSelections, [{ countryCode: "CA", countryName: "Canada" }]);
+  const countryOnlyMaps = runMaps({
+    countries: countryOnly.countries,
+    locationSelections: countryOnly.locationSelections,
+  });
+  assert.equal(countryOnlyMaps._gmaps_eligible, true);
+  assert.equal(countryOnlyMaps.gmaps_input.countryCode, "ca");
+  assert.equal("city" in countryOnlyMaps.gmaps_input, false);
+
+  const global = buildLeadLocationPayload({
+    selectedCountries: ["Global (all countries)"],
+    selectedCountryRows: [],
+    selectedCities: [],
+    cityOptions: [],
+  });
+  assert.deepEqual(global.countries, ["Global"]);
+  assert.deepEqual(global.cities, []);
+  assert.deepEqual(global.locationSelections, [{ countryCode: "GLOBAL", countryName: "Global" }]);
+  const maps = runMaps({ countries: global.countries, locationSelections: global.locationSelections });
+  assert.equal(maps._gmaps_eligible, true);
+  assert.deepEqual(maps.gmaps_input.searchStringsArray, ["hospitals"]);
+  assert.equal("countryCode" in maps.gmaps_input, false);
 });
 
 function runMaps({ countries = [], states = [], cities = [], selections = [], locationSelections, leadSource = "google_maps" } = {}) {
@@ -42,31 +107,36 @@ function runMaps({ countries = [], states = [], cities = [], selections = [], lo
   return prep($)[0].json;
 }
 
-test("India state and city reach supported Google Maps fields", () => {
+function runLinkedIn(body) {
+  const parsed = parseIcp({ item: { json: { body } } });
+  const $ = () => ({ first: () => ({ json: parsed }) });
+  return prepareLinkedIn($)[0].json;
+}
+
+test("India country and city reach supported Google Maps fields", () => {
   const result = runMaps({
-    countries: ["India"], states: ["Telangana"], cities: ["Hyderabad"],
-    selections: [{ countryCode: "IN", countryName: "India", regionCode: "TG", regionName: "Telangana", cityId: 1269843, cityName: "Hyderabad" }],
+    countries: ["India"], cities: ["Hyderabad"],
+    selections: [{ countryCode: "IN", countryName: "India", cityId: 1269843, cityName: "Hyderabad" }],
   });
   assert.deepEqual(result.gmaps_input.searchStringsArray, ["hospitals"]);
   assert.equal(result.gmaps_input.countryCode, "in");
-  assert.equal(result.gmaps_input.state, "Telangana");
+  assert.equal("state" in result.gmaps_input, false);
   assert.equal(result.gmaps_input.city, "Hyderabad");
   assert.equal("queries" in result.gmaps_input, false);
 });
 
-test("UAE multi-city searches retain each city and region without a false single-country scope", () => {
+test("UAE multi-city searches retain each city and country association", () => {
   const result = runMaps({
     countries: ["United Arab Emirates"],
-    states: ["Dubai", "Abu Dhabi", "Sharjah"],
     cities: ["Dubai", "Abu Dhabi", "Sharjah"],
     selections: [
-      { countryCode: "AE", countryName: "United Arab Emirates", regionCode: "03", regionName: "Dubai", cityId: 292223, cityName: "Dubai" },
-      { countryCode: "AE", countryName: "United Arab Emirates", regionCode: "01", regionName: "Abu Dhabi", cityId: 292968, cityName: "Abu Dhabi" },
-      { countryCode: "AE", countryName: "United Arab Emirates", regionCode: "06", regionName: "Sharjah", cityId: 292672, cityName: "Sharjah" },
+      { countryCode: "AE", countryName: "United Arab Emirates", cityId: 292223, cityName: "Dubai" },
+      { countryCode: "AE", countryName: "United Arab Emirates", cityId: 292968, cityName: "Abu Dhabi" },
+      { countryCode: "AE", countryName: "United Arab Emirates", cityId: 292672, cityName: "Sharjah" },
     ],
   });
   assert.equal(result.gmaps_input.searchStringsArray.length, 3);
-  assert.match(result.gmaps_input.searchStringsArray[0], /Dubai, Dubai, United Arab Emirates/);
+  assert.match(result.gmaps_input.searchStringsArray[0], /Dubai, United Arab Emirates/);
   assert.equal("city" in result.gmaps_input, false);
   assert.equal("state" in result.gmaps_input, false);
 });
@@ -96,4 +166,44 @@ test("LinkedIn actor payloads retain country, state, and city-specific field nam
   const parse = workflow.nodes.find((entry) => entry.name === "Parse ICP Payload").parameters.jsCode;
   assert.match(parse, /priority_states:\s*toStringList\(body\.states, body\.state\)/);
   assert.doesNotMatch(parse, /toStringList\(body\.countries[^\n]*\)\s*\|\|\s*'Canada'/);
+
+  const prepared = runLinkedIn({
+    leadSource: "linkedin",
+    countries: ["India"],
+    cities: ["Hyderabad"],
+    industries: ["Healthcare"],
+    subIndustries: ["Hospitals"],
+  });
+  assert.deepEqual(prepared.pipelineInput.personLocationCountryIncludes, ["India"]);
+  assert.deepEqual(prepared.pipelineInput.personLocationCityIncludes, ["Hyderabad"]);
+  assert.deepEqual(prepared.codeCrafterInput.contact_location, ["india"]);
+  assert.deepEqual(prepared.codeCrafterInput.contact_city, ["Hyderabad"]);
+
+  const multiCountry = runLinkedIn({
+    leadSource: "linkedin",
+    countries: ["Canada", "United Arab Emirates"],
+    cities: ["Toronto", "Dubai"],
+    industries: ["Healthcare"],
+    subIndustries: ["Hospitals"],
+    locationSelections: [
+      { countryCode: "CA", countryName: "Canada", cityName: "Toronto", cityId: 6167865 },
+      { countryCode: "AE", countryName: "United Arab Emirates", cityName: "Dubai", cityId: 292223 },
+    ],
+  });
+  assert.deepEqual(multiCountry.pipelineInput.personLocationCountryIncludes, ["Canada", "United Arab Emirates"]);
+  assert.deepEqual(multiCountry.pipelineInput.personLocationCityIncludes, ["Toronto", "Dubai"]);
+  assert.deepEqual(multiCountry.codeCrafterInput.contact_location, ["canada", "united arab emirates"]);
+  assert.deepEqual(multiCountry.codeCrafterInput.contact_city, ["Toronto", "Dubai"]);
+
+  const countryOnly = runLinkedIn({
+    leadSource: "linkedin",
+    countries: ["Canada"],
+    cities: [],
+    industries: ["Healthcare"],
+    subIndustries: ["Hospitals"],
+  });
+  assert.deepEqual(countryOnly.pipelineInput.personLocationCountryIncludes, ["Canada"]);
+  assert.equal("personLocationCityIncludes" in countryOnly.pipelineInput, false);
+  assert.deepEqual(countryOnly.codeCrafterInput.contact_location, ["canada"]);
+  assert.equal("contact_city" in countryOnly.codeCrafterInput, false);
 });
