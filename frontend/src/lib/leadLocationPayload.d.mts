@@ -47,3 +47,10 @@ export function resolveLocationCountries(
   error: string;
 }>;
 export function locationLookupError(error: unknown): string;
+
+export function buildTypedLocationPayload(countries: string[], cityText: string): {
+  countries: string[];
+  cities: string[];
+  states: [];
+  locationSelections: [];
+};

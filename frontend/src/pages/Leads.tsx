@@ -7,7 +7,7 @@ import { PageHeader } from "@/layouts/PageHeader";
 import { FormSection } from "@/components/smady/FormSection";
 import { FieldInput } from "@/components/smady/FieldInput";
 import { MultiSelectDropdown } from "@/components/smady/MultiSelectDropdown";
-import { LeadLocationPicker, type LeadLocationPayload } from "@/components/smady/LeadLocationPicker";
+import { LeadLocationPicker } from "@/components/smady/LeadLocationPicker";
 import { ButtonPrimary, ButtonOutline } from "@/components/smady/Button";
 import { StatCard } from "@/components/smady/StatCard";
 import { DataTable, type Column } from "@/components/smady/DataTable";
@@ -27,7 +27,8 @@ import { RunHistoryPicker } from "@/components/smady/RunHistoryPicker";
 import { IcpPickerButton } from "@/components/smady/IcpPickerButton";
 import { SendCampaignCard } from "@/components/smady/SendCampaignCard";
 import { TARGET_INDUSTRIES, industriesForTargets, normalizeSavedIndustries, OTHER_INDUSTRY, restoreOtherSelection, resolveOtherSelection } from "@/lib/industryTaxonomy";
-import { hasUncommittedLocationQuery } from "@/lib/leadLocationPayload.mjs";
+import { LEAD_COUNTRIES } from "@/lib/countries";
+import { buildTypedLocationPayload } from "@/lib/leadLocationPayload.mjs";
 
 const roles = ["VP of Sales", "Head of Growth", "CRO", "Founder", "Director of Marketing"];
 const companySizes = ["1-50", "50-200", "200-1000", "1000+"];
@@ -62,8 +63,9 @@ export default function Leads() {
   const availableSubIndustries = industriesForTargets(selectedTargetIndustries);
   const [selectedRoles, setSelectedRoles] = useState<string[]>([]);
   const [leadSource, setLeadSource] = useState<"" | "linkedin" | "google_maps">("");
-  const [locationFilters, setLocationFilters] = useState<LeadLocationPayload>({ countries: [], states: [], cities: [], locationSelections: [] });
-  const [pendingCityQuery, setPendingCityQuery] = useState("");
+  const [countries, setCountries] = useState<string[]>([]);
+  const [cityText, setCityText] = useState("");
+  const locationFilters = buildTypedLocationPayload(countries, cityText);
   const [companySize, setCompanySize] = useState(companySizes[1]);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [uploadRows, setUploadRows] = useState<Record<string, unknown>[]>([]);
@@ -207,7 +209,8 @@ export default function Leads() {
     setCustomTargetIndustry(targets.customValue);
     setCustomSubIndustry(subIndustries.customValue);
     setSelectedRoles(result.targetRoles || []);
-    setLocationFilters({ countries: result.geography || [], states: [], cities: [], locationSelections: [] });
+    setCountries((result.geography || []).filter((name) => LEAD_COUNTRIES.includes(name)));
+    setCityText("");
     toast.success("ICP filters applied");
   };
 
@@ -227,10 +230,6 @@ export default function Leads() {
 
   const onGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (hasUncommittedLocationQuery(pendingCityQuery)) {
-      toast.error("Select a city suggestion or clear the city search before generating leads");
-      return;
-    }
     if (!leadSource) {
       toast.error("Please select a lead source");
       return;
@@ -511,7 +510,12 @@ export default function Leads() {
             <MultiSelectDropdown icon={UserRound} label="Target Roles" placeholder="Type or select a role..." options={roles} value={selectedRoles} onChange={setSelectedRoles} testId="leads-roles-select" />
           </FormSection>
           <FormSection label="Location" step="02" icon={Globe2}>
-            <LeadLocationPicker initialCountries={locationFilters.countries.map((country) => country === "Global" ? "Global (all countries)" : country)} onChange={setLocationFilters} onPendingCityQueryChange={setPendingCityQuery} />
+            <LeadLocationPicker
+              countries={countries}
+              onCountriesChange={setCountries}
+              cityText={cityText}
+              onCityChange={setCityText}
+            />
           </FormSection>
           <FormSection label="Company Size" step="03" icon={Building2} tint>
             <div className="group relative sm:col-span-2">

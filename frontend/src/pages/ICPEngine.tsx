@@ -13,7 +13,8 @@ import { toast } from "@/components/ui/sonner";
 import { IcpDetailModal } from "@/components/smady/IcpDetailModal";
 import { IcpHistoryPicker } from "@/components/smady/IcpHistoryPicker";
 import { normalizeSavedIndustries, TARGET_INDUSTRIES, industriesForTargets, OTHER_INDUSTRY, resolveOtherSelection } from "@/lib/industryTaxonomy";
-import { buildIcpCountryPayload, ICP_COUNTRIES } from "@/lib/icpCountries";
+import { LEAD_COUNTRIES, LEAD_COUNTRY_SEARCH_ALIASES } from "@/lib/countries";
+import { buildIcpCountryPayload } from "@/lib/icpCountries";
 import type { ICPResult } from "@/types";
 
 const businessStages = ["Pre-Seed / Idea", "Early Stage (MVP)", "Growth", "Scale-up", "Enterprise / Mature"];
@@ -200,7 +201,8 @@ export default function ICPEngine() {
                 icon={Globe2}
                 label="Target Country"
                 placeholder="Type or select a country..."
-                options={ICP_COUNTRIES}
+                options={LEAD_COUNTRIES}
+                searchAliases={LEAD_COUNTRY_SEARCH_ALIASES}
                 value={selectedCountries}
                 onChange={setSelectedCountries}
                 testId="icp-target-country-select"

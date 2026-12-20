@@ -141,3 +141,9 @@ export function buildLeadLocationPayload({
 
   return { countries, states: [], cities, locationSelections };
 }
+
+// Free text has no verified city IDs or country associations.
+export function buildTypedLocationPayload(countries, cityText) {
+  const cities = cityText.split(",").map((city) => city.trim()).filter(Boolean);
+  return { countries: [...countries], cities, states: [], locationSelections: [] };
+}

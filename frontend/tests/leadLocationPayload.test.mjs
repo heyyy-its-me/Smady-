@@ -142,3 +142,14 @@ test('custom city suggestions remain country-specific when several countries are
     countryCode: selected.country.code, countryName: selected.country.name, cityName: 'Springfield',
   });
 });
+
+test("typed cities reach the payload without picking suggestions", async () => {
+  const { buildTypedLocationPayload } = await import("../src/lib/leadLocationPayload.mjs");
+  assert.deepEqual(buildTypedLocationPayload(["Cote d'Ivoire", "India"], " Abidjan, ,New Delhi "), {
+    countries: ["Cote d'Ivoire", "India"],
+    cities: ["Abidjan", "New Delhi"],
+    states: [],
+    locationSelections: [],
+  });
+  assert.deepEqual(buildTypedLocationPayload([], " ").cities, []);
+});

@@ -20,17 +20,20 @@ function loadTypeScript(relativePath) {
 
 const { LEAD_COUNTRIES, LEAD_COUNTRY_SEARCH_ALIASES } = loadTypeScript("countries.ts");
 const { matchesOptionSearch } = loadTypeScript("multiSelectSearch.ts");
-const { ICP_COUNTRIES, buildIcpCountryPayload } = loadTypeScript("icpCountries.ts");
+const { buildIcpCountryPayload } = loadTypeScript("icpCountries.ts");
 
 test("ICP country options include UAE and save its exact display name", () => {
-  assert.ok(ICP_COUNTRIES.includes("United Arab Emirates"));
+  assert.ok(LEAD_COUNTRIES.includes("United Arab Emirates"));
   assert.deepEqual(buildIcpCountryPayload(["United Arab Emirates"]), {
     countries: ["United Arab Emirates"],
   });
 });
 
 test("Lead country options include the full country set and United Arab Emirates", () => {
-  assert.equal(LEAD_COUNTRIES.length, 249);
+  assert.equal(LEAD_COUNTRIES.length, 220);
+  assert.equal(new Set(LEAD_COUNTRIES).size, 220);
+  assert.deepEqual(LEAD_COUNTRIES.slice(0, 3), ["United States", "India", "United Kingdom"]);
+  assert.equal(LEAD_COUNTRIES.at(-1), "Vatican City");
   assert.ok(LEAD_COUNTRIES.includes("United Arab Emirates"));
   assert.ok(LEAD_COUNTRIES.includes("India"));
   assert.ok(LEAD_COUNTRIES.includes("Canada"));

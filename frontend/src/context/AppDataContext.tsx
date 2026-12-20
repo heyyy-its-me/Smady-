@@ -114,7 +114,7 @@ async function smartPoll(
     await waitForVisible();
     if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
 
-    const { data } = await api.get(url);
+    const { data } = await api.get(url, { signal });
     if (data?.status && data.status !== "pending") return data;
 
     await sleep(getDelay(Date.now() - start));
@@ -371,61 +371,58 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const generateLeads = async (filters: Record<string, unknown>) => {
+  useEffect(() => () => leadsAbortRef.current?.abort(), []);
+
+  const runLeadSearch = async (filters?: Record<string, unknown>) => {
     leadsAbortRef.current?.abort();
-    leadsAbortRef.current = new AbortController();
+    const controller = new AbortController();
+    leadsAbortRef.current = controller;
+    const { signal } = controller;
+    let requestId = filters ? null : pendingLeadsRequestId;
+    if (filters) setPendingLeadsRequestId(null);
     setGeneratingLeads(true);
     setLeadsTimedOut(false);
+
+    const onTimeout = () => {
+      if (signal.aborted) return;
+      controller.abort();
+      setLeadsTimedOut(Boolean(requestId));
+      toast.error("There’s an issue with your lead search. Please try again.");
+    };
+    const timer = window.setTimeout(onTimeout, 12 * 60 * 1000);
     try {
-      const { data } = await api.post("/leads/generate", filters);
-      if (data.status === "webhook_not_configured") {
-        toast.error("Lead sourcing webhook isn't configured yet. Add N8N_LEADS_WEBHOOK_URL to run this live.");
-        return;
+      if (filters) {
+        const { data } = await api.post("/leads/generate", filters, { signal });
+        if (signal.aborted) return;
+        if (data.status === "webhook_not_configured") {
+          toast.error("Lead sourcing webhook isn't configured yet. Add N8N_LEADS_WEBHOOK_URL to run this live.");
+          return;
+        }
+        if (data.status === "failed" || !data.request_id) {
+          toast.error(data.error || "Lead sourcing could not be started. Please try again later.");
+          return;
+        }
+        requestId = data.request_id;
+        setPendingLeadsRequestId(requestId);
       }
-      if (data.status === "failed") {
-        toast.error(data.error || "Lead sourcing could not be started. Please try again later.");
-        return;
-      }
-      setPendingLeadsRequestId(data.request_id);
-      await smartPoll(
-        `/leads/status/${data.request_id}`,
-        () => setLeadsTimedOut(true),
-        leadsAbortRef.current.signal
-      );
+      await smartPoll(`/leads/status/${requestId}`, onTimeout, signal);
+      window.clearTimeout(timer);
+      if (signal.aborted) return;
       setPendingLeadsRequestId(null);
       await refreshLeads();
       await refreshDashboard();
     } catch (e) {
-      if (e instanceof DOMException && e.name === "AbortError") return;
-      if (e instanceof Error && e.message.startsWith("Polling timed out")) return;
-      toast.error(formatApiError(e));
+      if (!signal.aborted) toast.error(formatApiError(e));
     } finally {
-      setGeneratingLeads(false);
+      window.clearTimeout(timer);
+      if (leadsAbortRef.current === controller) setGeneratingLeads(false);
     }
   };
 
+  const generateLeads = (filters: Record<string, unknown>) => runLeadSearch(filters);
+
   const checkLeadsAgain = async () => {
-    if (!pendingLeadsRequestId) return;
-    leadsAbortRef.current?.abort();
-    leadsAbortRef.current = new AbortController();
-    setLeadsTimedOut(false);
-    setGeneratingLeads(true);
-    try {
-      await smartPoll(
-        `/leads/status/${pendingLeadsRequestId}`,
-        () => setLeadsTimedOut(true),
-        leadsAbortRef.current.signal
-      );
-      setPendingLeadsRequestId(null);
-      await refreshLeads();
-      await refreshDashboard();
-    } catch (e) {
-      if (e instanceof DOMException && e.name === "AbortError") return;
-      if (e instanceof Error && e.message.startsWith("Polling timed out")) return;
-      toast.error(formatApiError(e));
-    } finally {
-      setGeneratingLeads(false);
-    }
+    if (pendingLeadsRequestId) await runLeadSearch();
   };
 
   const uploadLeads = async (leads: Record<string, unknown>[]): Promise<boolean> => {
