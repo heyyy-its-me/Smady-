@@ -12,6 +12,7 @@ import uuid
 from database import get_db
 from models import lead_results, run_status, lead_runs
 from auth import get_current_user, enforce_rate_limit, rate_limit_key
+from routers.billing_router import enforce_usage_limit
 from webhooks import trigger_webhook, is_webhook_configured, verify_callback_secret
 from routers.locations_router import validate_location_selections
 
@@ -266,6 +267,11 @@ async def generate_leads(body: LeadsGenerateRequest, user: dict = Depends(get_cu
     if body.locationSelections:
         await validate_location_selections([item.model_dump() for item in body.locationSelections])
     await enforce_rate_limit(db, rate_limit_key("lead-generation", str(user["id"])), 10, 3600)
+    remaining_leads = await enforce_usage_limit(db, user["id"], "leads", body.leadCount or 1)
+    reserved_leads = min(body.leadCount or 500, remaining_leads, 500)
+    if reserved_leads < 1:
+        raise HTTPException(status_code=402, detail={"code": "usage_limit_exceeded", "metric": "leads", "remaining": 0})
+    filters = {**body.model_dump(), "leadCount": reserved_leads}
     request_id = uuid.uuid4()
     configured = is_webhook_configured("leads")
     now_ms = int(time.time() * 1000)
@@ -277,7 +283,7 @@ async def generate_leads(body: LeadsGenerateRequest, user: dict = Depends(get_cu
             customer_id=str(user["customer_id"]) if user.get("customer_id") else None,
             user_id=str(user["id"]),
             leads=None,
-            total_count=0,
+            total_count=reserved_leads if configured else 0,
             status=status,
             error=None,
             created_at=now_ms,
@@ -299,7 +305,7 @@ async def generate_leads(body: LeadsGenerateRequest, user: dict = Depends(get_cu
             customer_id=user["customer_id"],
             request_id=request_id,
             status=status,
-            filters=body.model_dump(),
+            filters=filters,
         )
     )
     await db.commit()
@@ -312,7 +318,7 @@ async def generate_leads(body: LeadsGenerateRequest, user: dict = Depends(get_cu
             "user_id": str(user["id"]),
             "customer_id": str(user["customer_id"]) if user.get("customer_id") else None,
             "callback_url": f"{public_url}/api/leads/callback" if public_url else None,
-            **body.model_dump(),
+            **filters,
         })
     if configured and not webhook_accepted:
         failure_status = "failed"
@@ -320,6 +326,7 @@ async def generate_leads(body: LeadsGenerateRequest, user: dict = Depends(get_cu
         await db.execute(
             update(lead_results).where(lead_results.c.request_id == str(request_id)).values(
                 status=failure_status,
+                total_count=0,
                 error=failure_message,
                 updated_at=_naive_now(),
             )
@@ -374,11 +381,15 @@ async def leads_callback(body: LeadsCallbackRequest, x_callback_secret: Optional
         else:
             flat_leads.append(item)
 
+    reserved_count = max(0, int(row.total_count or 0))
+    flat_leads = flat_leads[:reserved_count]
+
+    completed_count = len(flat_leads) if body.status in {"success", "completed"} else 0
     await db.execute(
         update(lead_results).where(lead_results.c.request_id == body.request_id).values(
             status=body.status,
             leads=flat_leads,
-            total_count=body.total_count if body.total_count is not None else len(flat_leads),
+            total_count=completed_count,
             error=body.error,
             completed_at=int(time.time() * 1000),
             updated_at=_naive_now(),
@@ -404,6 +415,7 @@ async def upload_leads(body: UploadLeadsRequest, user: dict = Depends(get_curren
             raise HTTPException(status_code=400, detail="Select a file with at least one lead")
         if len(body.leads) > 500:
             raise HTTPException(status_code=400, detail="Upload up to 500 leads at a time")
+        await enforce_usage_limit(db, user["id"], "leads", len(body.leads))
         demo_leads = []
         for row in body.leads:
             lead = {str(key).strip(): value for key, value in row.items() if str(key).strip() and value is not None}

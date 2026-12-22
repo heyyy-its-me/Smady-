@@ -19,7 +19,7 @@ from auth import (
     COOKIE_SECURE,
     create_access_token,
     create_refresh_token,
-    customer_has_subscription_access,
+    user_has_subscription_access,
     get_current_user,
     get_jwt_secret,
     get_optional_current_user,
@@ -184,8 +184,8 @@ async def google_start(
         raise HTTPException(status_code=400, detail="Invalid Google OAuth intent")
     if intent == "connect" and not user:
         raise HTTPException(status_code=401, detail="Sign in before connecting Google")
-    if intent == "connect" and user and not await customer_has_subscription_access(db, user.get("customer_id")):
-        raise HTTPException(status_code=402, detail="Choose or renew a company subscription before connecting Google")
+    if intent == "connect" and user and not await user_has_subscription_access(db, user.get("id")):
+        raise HTTPException(status_code=402, detail="Choose or renew your individual subscription before connecting Google")
     client_id, _client_secret, redirect_uri, _cipher = _google_settings(require_encryption=intent == "connect")
     if intent == "login":
         canonical_start_url, canonical_origin = _google_login_start_url(redirect_uri)
@@ -496,8 +496,8 @@ async def n8n_google_token(
     )).first()
     if not account_owner:
         raise HTTPException(status_code=404, detail="User was not found")
-    if not await customer_has_subscription_access(db, account_owner.customer_id):
-        raise HTTPException(status_code=402, detail="Company subscription is not active")
+    if not await user_has_subscription_access(db, account_owner.id):
+        raise HTTPException(status_code=402, detail="Individual subscription is not active")
     _client_id, client_secret, redirect_uri, cipher = _google_settings(require_encryption=True)
     assert cipher is not None
     row = (await db.execute(

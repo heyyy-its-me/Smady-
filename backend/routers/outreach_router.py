@@ -12,6 +12,7 @@ import os
 from database import get_db
 from models import outreach_campaigns, outreach_emails, outreach_send_claims, lead_results
 from auth import get_current_user, enforce_rate_limit, rate_limit_key
+from routers.billing_router import enforce_usage_limit
 from webhooks import trigger_webhook, is_webhook_configured, verify_callback_secret
 from routers.leads_router import _normalize_lead
 
@@ -97,6 +98,7 @@ async def create_campaign(body: CampaignCreateRequest, user: dict = Depends(get_
         eligible = [lead for lead in eligible if lead.get("id") in selected_ids_set]
     
     leads_count = len(eligible)
+    await enforce_usage_limit(db, user["id"], "emails", leads_count)
 
     subject = (body.subject or body.name).strip()
     request_id = uuid.uuid4()

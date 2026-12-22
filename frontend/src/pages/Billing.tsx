@@ -15,14 +15,16 @@ type BillingStatus = {
   cancel_at_period_end: boolean;
   grace_period_ends_at: string | null;
   usage_limits: Record<string, number> | null;
+  usage_limits_configured: boolean;
+  subscription_entitled: boolean;
   can_manage: boolean;
   has_subscription: boolean;
 };
 
 const plans = [
-  { key: "monthly", label: "Monthly", price: "$19.90", unit: "per user / month", detail: "Billed monthly per user." },
-  { key: "six-month", label: "6-Month", price: "$99.90", unit: "per user / 6 months", detail: "Paid upfront per user for six months." },
-  { key: "yearly", label: "12-Month", price: "$149.99", unit: "per user / 12 months", detail: "Paid upfront per user for twelve months." },
+  { key: "monthly", label: "Monthly", price: "$19.90", unit: "per user / month", detail: "Billed monthly. Includes a 30-day free trial for eligible accounts." },
+  { key: "six-month", label: "6-Month", price: "$99.90", unit: "per user / 6 months", detail: "Paid upfront for six months per user. Includes a 30-day free trial for eligible accounts." },
+  { key: "yearly", label: "12-Month", price: "$149.99", unit: "per user / 12 months", detail: "Paid upfront for twelve months per user. Includes a 30-day free trial for eligible accounts." },
 ];
 
 const replaceableStatuses = new Set(["canceled", "incomplete_expired"]);
@@ -35,7 +37,7 @@ export default function Billing() {
   const [checkoutSucceeded, setCheckoutSucceeded] = useState(false);
   const [checkoutWaitExpired, setCheckoutWaitExpired] = useState(false);
   const hasManageableSubscription = !!status?.can_manage;
-  const subscriptionConfirmed = status?.status === "active" || status?.status === "trialing";
+  const subscriptionConfirmed = status?.subscription_entitled === true && status.has_access === true;
   const checkoutPending = (checkoutSucceeded || checkoutWaitExpired) && !subscriptionConfirmed;
   const canChoosePlan = !checkoutPending && (!status?.has_subscription || replaceableStatuses.has(status.status));
   const formattedPeriodEnd = useMemo(() => {
@@ -79,7 +81,7 @@ export default function Billing() {
 
   useEffect(() => {
     if (checkoutSucceeded && subscriptionConfirmed) {
-      toast.success("Company subscription is active");
+      toast.success("Your subscription is active");
       navigate("/dashboard", { replace: true });
     }
   }, [checkoutSucceeded, navigate, subscriptionConfirmed]);
@@ -101,7 +103,7 @@ export default function Billing() {
       const updated = await refreshStatus();
       if (updated.status === "active" || updated.status === "trialing") {
         setCheckoutWaitExpired(false);
-        toast.success("Company subscription is active");
+        toast.success("Your subscription is active");
         navigate("/dashboard", { replace: true });
       } else {
         toast.info("Stripe has not confirmed the subscription yet. Please check again shortly.");
@@ -125,7 +127,7 @@ export default function Billing() {
 
   return (
     <div className="space-y-6" data-testid="billing-page">
-      <PageHeader title="Company plan" subtitle="Manage the subscription and shared usage allowances for your company." />
+      <PageHeader />
 
       {loading ? (
         <div className="rounded-2xl border border-border bg-surface p-8 text-sm text-muted">Loading billing details…</div>
@@ -156,16 +158,16 @@ export default function Billing() {
                   {checkoutPending
                     ? "Payment returned. Subscription confirmation is pending."
                     : status?.plan_label
-                    ? `${status.plan_label} plan · ${status.status.replaceAll("_", " ")}`
+                    ? `${status.plan_label} plan · ${status.status.replace(/_/g, " ")}`
                     : status?.enforcement_enabled
-                      ? "No company subscription is active."
+                      ? "No active subscription is linked to this account."
                       : "Subscription enforcement is not enabled for this deployment."}
                 </p>
                 {formattedPeriodEnd && <p className="mt-1 text-sm text-muted">Current period ends {formattedPeriodEnd}{status?.cancel_at_period_end ? " · set to cancel" : ""}</p>}
                 {status?.grace_period_ends_at && status.status === "past_due" && (
                   <p className="mt-1 text-sm text-amber-700">Payment grace period ends {new Date(status.grace_period_ends_at).toLocaleDateString()}.</p>
                 )}
-                {!status?.usage_limits && <p className="mt-2 text-xs text-muted">Plan usage allowances will appear here after they are finalized.</p>}
+                {!status?.usage_limits_configured && <p className="mt-2 text-xs text-amber-700">Usage limits are not configured yet. Checkout is unavailable until limits are set.</p>}
               </div>
               {hasManageableSubscription && (
                 <button type="button" onClick={openPortal} disabled={busy} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-border px-4 text-sm font-semibold text-ink transition hover:border-primary-300 hover:text-primary-700 disabled:opacity-50" data-testid="billing-manage-button">
@@ -179,8 +181,8 @@ export default function Billing() {
           {canChoosePlan && (
             <section aria-labelledby="available-plans-title">
               <div className="mb-4">
-                <h2 id="available-plans-title" className="text-lg font-bold text-ink">Choose a company plan</h2>
-                <p className="mt-1 text-sm text-muted">Each displayed price is per user. Stripe confirms the configured price and billing terms before payment; the company workspace shares one subscription.</p>
+                <h2 id="available-plans-title" className="text-lg font-bold text-ink">Choose an individual plan</h2>
+                <p className="mt-1 text-sm text-muted">Each displayed price and its usage allowance apply to this account only. Stripe confirms the configured price and billing terms before payment.</p>
               </div>
               <div className="grid gap-4 md:grid-cols-3">
                 {plans.map((plan) => (
