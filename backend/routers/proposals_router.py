@@ -42,7 +42,7 @@ class ProposalWebhookRequest(BaseModel):
     request_id: Optional[str] = None
     user_id: Optional[str] = None
     customer_id: Optional[str] = None
-    meeting_id: str  # Required: links to meetings table
+    meeting_id: Optional[str] = None  # Meeting-linked flow, or legacy review key
     lead_email: str  # Required: for verification
     lead_name: Optional[str] = None
     company: Optional[str] = None
@@ -213,6 +213,33 @@ async def _resolve_review_owner(db: AsyncSession, meeting_id: str, lead_email: s
     return owner
 
 
+async def _resolve_manual_proposal_owner(db: AsyncSession, request_id: str, user_id: str, lead_email: str):
+    """Resolve a manual proposal to the authenticated app proposal request, without a meeting."""
+    try:
+        request_uuid = uuid.UUID(request_id)
+        owner_uuid = uuid.UUID(user_id)
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=400, detail="Invalid proposal request or user id")
+
+    request_result = await db.execute(
+        select(proposal_results).where(
+            proposal_results.c.request_id == request_uuid,
+            proposal_results.c.user_id == owner_uuid,
+        )
+    )
+    request_row = request_result.first()
+    if not request_row:
+        raise HTTPException(status_code=404, detail="Proposal request not found")
+    if (request_row.lead_email or "").strip().lower() != lead_email.strip().lower():
+        raise HTTPException(status_code=403, detail="Proposal lead does not match the request")
+
+    owner_result = await db.execute(select(users).where(users.c.id == owner_uuid))
+    owner = owner_result.first()
+    if not owner:
+        raise HTTPException(status_code=404, detail="Proposal owner not found")
+    return owner
+
+
 # ── GET /api/proposals/packages ───────────────────────────────────────────────
 
 def _serialize_package(r) -> dict:
@@ -337,11 +364,20 @@ async def proposal_callback(
     Receive proposal callback from N8N Proposal workflow.
     """
     verify_callback_secret(x_callback_secret)
-    if not body.meeting_id:
-        raise HTTPException(status_code=400, detail="meeting_id is required")
     if not body.lead_email:
         raise HTTPException(status_code=400, detail="lead_email is required")
-    owner = await _resolve_review_owner(db, body.meeting_id, body.lead_email)
+    if body.request_id:
+        if not body.user_id:
+            raise HTTPException(status_code=400, detail="user_id is required for a manual proposal")
+        owner = await _resolve_manual_proposal_owner(db, body.request_id, body.user_id, body.lead_email)
+        # The workflow uses this value to correlate approval, rejection and regeneration
+        # nodes. It is a review key, not a meetings.id, for manual proposals.
+        review_key = str(uuid.UUID(body.request_id))
+    else:
+        if not body.meeting_id:
+            raise HTTPException(status_code=400, detail="meeting_id is required")
+        owner = await _resolve_review_owner(db, body.meeting_id, body.lead_email)
+        review_key = body.meeting_id
     owner_id = owner.id
     customer_id = owner.customer_id
     logger.info("Proposal callback received for an owned meeting/lead; status=%s", body.final_status)
@@ -369,7 +405,7 @@ async def proposal_callback(
         # Check if proposal already exists for this meeting_id
         existing = await db.execute(
             select(public_proposal_review_log).where(
-                public_proposal_review_log.c.meeting_id == body.meeting_id
+                public_proposal_review_log.c.meeting_id == review_key
             )
         )
         existing_row = existing.first()
@@ -397,7 +433,7 @@ async def proposal_callback(
         else:
             # INSERT: Create new row
             stmt = insert(public_proposal_review_log).values(
-                meeting_id=body.meeting_id,
+                meeting_id=review_key,
                 user_id=owner_id,
                 customer_id=customer_id,
                 lead_email=body.lead_email,
@@ -417,7 +453,7 @@ async def proposal_callback(
             "message": "Proposal stored successfully",
             "proposal_id": proposal_id,
             "user_id": str(owner_id),
-            "meeting_id": body.meeting_id,
+            "meeting_id": review_key,
             "final_status": body.final_status,
             "stored_at": datetime.utcnow().isoformat(),
         }
