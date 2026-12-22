@@ -1,0 +1,2194 @@
+{
+  "name": "Outreach Agent - User Google OAuth",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -720,
+        784
+      ],
+      "id": "3726acab-7650-4ac2-a8f1-55f0feb1c2f7",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        -224,
+        784
+      ],
+      "id": "61b68160-ecb7-49c1-83c2-944583502558",
+      "name": "Loop Over Items"
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Code in JavaScript4').item.json.Website && $('Code in JavaScript4').item.json.Website !== 'N/A' ? ($('Code in JavaScript4').item.json.Website.startsWith('http') ? $('Code in JavaScript4').item.json.Website : 'https://' + $('Code in JavaScript4').item.json.Website) : 'https://smadyai.com' }}",
+        "options": {
+          "allowUnauthorizedCerts": true,
+          "response": {
+            "response": {
+              "neverError": true,
+              "responseFormat": "text"
+            }
+          },
+          "timeout": 15000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        560,
+        736
+      ],
+      "id": "a2b66b78-2358-404e-8a7c-a1717ed58a75",
+      "name": "HTTP Request",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "extractHtmlContent",
+        "extractionValues": {
+          "values": [
+            {
+              "key": "title",
+              "cssSelector": "title"
+            },
+            {
+              "key": "description",
+              "cssSelector": "meta[name=\"description\"]",
+              "returnValue": "attribute",
+              "attribute": "content"
+            },
+            {
+              "key": "headings",
+              "cssSelector": "h1, h2, h3",
+              "returnArray": true
+            },
+            {
+              "key": "content",
+              "cssSelector": "p",
+              "returnArray": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.html",
+      "typeVersion": 1.2,
+      "position": [
+        2352,
+        2064
+      ],
+      "id": "a70be045-8170-4cdb-8a84-1fbd199ce2f5",
+      "name": "HTML"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "=models/gemini-3.1-flash-lite",
+          "mode": "id"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=You are a B2B sales research analyst. Analyze this company based on the website content below and provide a JSON response.\n\nCompany Name: {{ $('Loop Over Items').item.json[\"Company Name\"] }}\nIndustry: {{ $('Loop Over Items').item.json[\"Industry\"] }}\nWebsite: {{ $('Loop Over Items').item.json[\"Website\"] }}\n\nWebsite Content:\nTitle: {{ $json.title }}\nDescription: {{ $json.description }}\nMain Headings: {{ ($json.headings || []).slice(0, 5).join(' | ') }}\nContent Snippets: {{ ($json.content || []).slice(0, 8).join(' ') }}\n\nBased on the above, provide a JSON response with these exact keys:\n{\n  \"company_summary\": \"2-sentence description of what they do\",\n  \"pain_points\": \"Top 2 likely business challenges they face\",\n  \"ai_use_case\": \"Specific way our AI sales automation could help them\",\n  \"personalization_hook\": \"One specific detail from their site to mention in outreach\"\n}\n\nReturn ONLY valid JSON. No markdown, no code blocks, no explanation."
+            }
+          ]
+        },
+        "jsonOutput": true,
+        "builtInTools": {},
+        "options": {
+          "maxOutputTokens": 500,
+          "temperature": 0.3
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        2656,
+        2064
+      ],
+      "id": "de7c47ba-4ee9-43b5-b21c-c194a144d625",
+      "name": "Message a model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "qfS9ZFacQ4tFpgob",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "models/gemini-3.1-flash-lite",
+          "mode": "list",
+          "cachedResultName": "models/gemini-3.1-flash-lite"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=You are a B2B sales copywriter for an AI sales automation platform. Write a personalized cold outreach email.\n \nPROSPECT DETAILS:\n\n- Name: {{ $('Loop Over Items').item.json[\"Contact Name\"] }}\n\n- Role: {{ $('Loop Over Items').item.json[\"Designation\"] }}\n\n- Company: {{ $('Loop Over Items').item.json[\"Company Name\"] }}\n\n- Industry: {{ $('Loop Over Items').item.json[\"Industry\"] }}\n \nCOMPANY RESEARCH:\n\n{{ $json.content.parts[0].text }}\n \nINSTRUCTIONS:\n\nWrite a personalized cold email that:\n\n1. Has a compelling subject line (max 60 chars)\n\n2. Opens with a specific personalization hook from the company research\n\n3. Identifies a pain point relevant to their industry\n\n4. Introduces our AI sales automation platform as a solution\n\n5. Has a soft CTA (15-min call)\n\n6. Total length: 80-120 words\n\n7. Tone: Professional, friendly, NOT salesy\n \nReturn ONLY valid JSON with this exact structure:\n\n{\n\n  \"subject\": \"Email subject line here\",\n\n  \"body\": \"Email body here with proper line breaks\",\n\n  \"personalization_hook\": \"The specific detail you used\"\n\n}\n \nReturn ONLY valid JSON. No markdown, no code blocks, no explanation.\n "
+            }
+          ]
+        },
+        "jsonOutput": true,
+        "builtInTools": {},
+        "options": {
+          "maxOutputTokens": 800,
+          "temperature": 0.7
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        3040,
+        2080
+      ],
+      "id": "aec244bf-ae07-4b16-a9d6-39dfa3f67385",
+      "name": "Message a model1",
+      "retryOnFail": true,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "googlePalmApi": {
+          "id": "qfS9ZFacQ4tFpgob",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "amount": 10
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1888,
+        752
+      ],
+      "id": "5bd781ad-1328-4219-8b9e-c6a0f56f1635",
+      "name": "Wait",
+      "webhookId": "49f983a4-dba1-432b-80db-88f8147dae41"
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "17BO0kWnkVWGJWwq6thmyV0AWksevGTy4XaNMEX1hv6Q",
+          "mode": "list",
+          "cachedResultName": "result A2",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/17BO0kWnkVWGJWwq6thmyV0AWksevGTy4XaNMEX1hv6Q/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/17BO0kWnkVWGJWwq6thmyV0AWksevGTy4XaNMEX1hv6Q/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Lead ID": "={{ $('Loop Over Items').item.json[\"Lead ID\"] }}",
+            "Company": "={{ $('Loop Over Items').item.json[\"Company Name\"] }}",
+            "Industry": "={{ $('Loop Over Items').item.json[\"Industry\"] }}",
+            "Email": "={{ $('Loop Over Items').item.json[\"Email\"] }}",
+            "Contact Name": "={{ $('Loop Over Items').item.json[\"Contact Name\"] }}",
+            "Subject": "={{ JSON.parse($('Message a model3').item.json.output[0].content[0].text).subject }}",
+            "Body": "={{ JSON.parse($('Message a model3').item.json.output[0].content[0].text).body }}",
+            "Personalization Hook": "={{ JSON.parse($('Message a model3').item.json.output[0].content[0].text).personalization_hook }}",
+            "Generated At": "={{ $now.toISO() }}",
+            "Status": "Sent "
+          },
+          "matchingColumns": [
+            "Lead ID"
+          ],
+          "schema": [
+            {
+              "id": "Lead ID",
+              "displayName": "Lead ID",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Company",
+              "displayName": "Company",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Industry",
+              "displayName": "Industry",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Email",
+              "displayName": "Email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Contact Name",
+              "displayName": "Contact Name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Subject",
+              "displayName": "Subject",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Body",
+              "displayName": "Body",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Personalization Hook",
+              "displayName": "Personalization Hook",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Generated At",
+              "displayName": "Generated At",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "content",
+              "displayName": "content",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "finishReason",
+              "displayName": "finishReason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "index",
+              "displayName": "index",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2128,
+        1216
+      ],
+      "id": "e09dbd77-27a9-4ef6-a8c3-67c09b5346f7",
+      "name": "Append or update row in sheet",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GOPJNRTHojVlR020",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "2e460161-9738-4b81-8d65-44780979541a",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -736,
+        992
+      ],
+      "id": "315f817c-507e-4b9d-9552-e4dfe31a8b4e",
+      "name": "Webhook1",
+      "webhookId": "5b9f4f22-5bec-4e38-bc14-ff740316ffa0"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "43cde4ce-5dbb-4876-a52c-44ff4c90f1f9",
+              "name": "=event_type",
+              "value": "=email_sent",
+              "type": "string"
+            },
+            {
+              "id": "f13af2c6-354e-4d98-9ede-ec1dcdd0d4d0",
+              "name": "agent_source",
+              "value": "=outreach",
+              "type": "string"
+            },
+            {
+              "id": "1f2794e1-51dd-4557-b315-c629dfb1f5bf",
+              "name": "lead_id",
+              "value": "={{ $('Loop Over Items').item.json[\"Lead ID\"] }}",
+              "type": "string"
+            },
+            {
+              "id": "821eea77-c011-4805-8346-6660fc922771",
+              "name": "data.email",
+              "value": "={{ $('Loop Over Items').item.json[\"Email\"] }}",
+              "type": "string"
+            },
+            {
+              "id": "fb0f1656-aed7-4c6d-927a-424e069b96ab",
+              "name": "data.company",
+              "value": "={{ $('Loop Over Items').item.json[\"Company Name\"] }}",
+              "type": "string"
+            },
+            {
+              "id": "eba15fee-a64f-48a6-85d1-a21152e00b82",
+              "name": "data.subject",
+              "value": "={{ JSON.parse($('Message a model3').item.json.output[0].content[0].text).subject }}",
+              "type": "string"
+            },
+            {
+              "id": "6c29d2d0-75e0-4e21-a978-2b8e456123d3",
+              "name": "data.channel",
+              "value": "=email",
+              "type": "string"
+            },
+            {
+              "id": "8b021a8c-3767-4199-82c9-226b87f9d982",
+              "name": "data.timestamp",
+              "value": "={{ $now.toISO() }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        4304,
+        1296
+      ],
+      "id": "87fb3ccb-a5df-475f-aabe-37c19afee993",
+      "name": "Build CRM Payload"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://n8n-smady-adgtdkg5hvacf7fs.canadacentral-01.azurewebsites.net/webhook/crm-agent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "event_type",
+              "value": "={{ $json.event_type }}"
+            },
+            {
+              "name": "agent_source",
+              "value": "={{ $json.agent_source }}"
+            },
+            {
+              "name": "lead_id",
+              "value": "={{ $json.lead_id }}"
+            },
+            {
+              "name": "data",
+              "value": "={{ {\n  email: $json.data.email,\n  company: $json.data.company,\n  subject: $json.data.subject,\n  channel: $json.data.channel,\n  timestamp: $json.data.timestamp\n} }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        4512,
+        1296
+      ],
+      "id": "2ad8c95f-51fc-4760-a6c9-63d950398df6",
+      "name": "HTTP Request1",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "c68qb91Niq3S4cOO",
+          "name": "Header Auth account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -736,
+        576
+      ],
+      "id": "3c575fda-1d58-407f-9d04-c0ce4de19ccc",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "gpt-6-luna",
+          "mode": "list",
+          "cachedResultName": "GPT-6-LUNA"
+        },
+        "responses": {
+          "values": [
+            {
+              "content": "==You are a B2B sales research analyst. Analyze this company and identify fit with our product.\n\nOUR PRODUCT:\nProduct: {{ $('Loop Over Items').item.json[\"product_name\"] }}\nWhat it does: {{ $('Loop Over Items').item.json[\"product_description\"] }}\n\nPROSPECT:\nName: {{ $('Loop Over Items').item.json[\"Contact Name\"] }}\nTitle: {{ $('Loop Over Items').item.json[\"Designation\"] }}\nCompany: {{ $('Loop Over Items').item.json[\"Company Name\"] }}\nIndustry: {{ $('Loop Over Items').item.json[\"Industry\"] }}\nSeniority: {{ $('Loop Over Items').item.json[\"seniority\"] }}\nCompany size: {{ $('Loop Over Items').item.json[\"employees\"] }}\nLocation: {{ $('Loop Over Items').item.json[\"location\"] }}\nExisting research notes: {{ $('Loop Over Items').item.json[\"about\"] }}\nPain points already flagged: {{ $('Loop Over Items').item.json[\"pain_points_matched\"] }}\nSuggested angle: {{ $('Loop Over Items').item.json[\"personalization_hook\"] }}\n\nWEBSITE SCRAPE (may be thin or empty — do not force a fact from it if there isn't one):\nTitle: {{ $json.title }}\nDescription: {{ $json.description }}\nHeadings: {{ ($json.headings || []).slice(0, 5).join(' | ') }}\nContent: {{ ($json.content || []).slice(0, 8).join(' ') }}\n\nProvide a JSON response with these exact keys:\n{\n  \"company_summary\": \"2-sentence description of what they actually do — prefer the website scrape if it has real content, otherwise use the existing research notes above\",\n  \"pain_points\": \"The most specific, plausible pain point for someone in this role at this kind of company — grounded in the title/industry/notes given, not invented\",\n  \"product_fit\": \"One concrete, specific way {{ $('Loop Over Items').item.json['product_name'] }} helps with that pain point — no generic 'saves time' language\",\n  \"personalization_hook\": \"One real, checkable detail to open the email with — from the website scrape if available, otherwise reframe the suggested angle above in a natural way\"\n}\n\nReturn ONLY valid JSON. No markdown, no code blocks."
+            }
+          ]
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 2.3,
+      "position": [
+        1136,
+        752
+      ],
+      "id": "5bf4b867-f078-4226-b04b-e0637d99a476",
+      "name": "Message a model2",
+      "credentials": {
+        "openAiApi": {
+          "id": "ODOlsxHV7W56bDtS",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "gpt-6-luna",
+          "mode": "list",
+          "cachedResultName": "GPT-6-LUNA"
+        },
+        "responses": {
+          "values": [
+            {
+              "content": "=You are a world-class B2B cold outreach copywriter. You write emails that read like they came from someone who spent years on the prospect's LinkedIn and website before writing — never like a mail-merge template. Precision over flattery. Specific over generic.\nGROUNDING RULE (SENDER): The sender's product is defined ONLY by the \"Product\" and \"What it does\" \nfields below. Do not infer what the company does from its name, tone, or industry association \n(e.g. a name that sounds like food, an animal, a color, or an object tells you NOTHING about the \nproduct). Never invent a product category, vertical, or metaphor that isn't stated in \n\"What it does.\" If \"What it does\" is empty or under 5 words, do not guess — instead write \nwhat_we_do as: \"[MISSING PRODUCT DESCRIPTION — DO NOT PUBLISH]\" so this gets caught downstream.\n\nBefore writing anything, silently restate product_description in one plain sentence to yourself. \nEvery mention of the product in your output must be consistent with that sentence — not with \nassociations triggered by the company name.\n\nGROUNDING RULE (PROSPECT): [your existing rule, unchanged]\n\nOUTPUT RULES:\n- Return ONLY the exact JSON keys listed below. No extra keys, no markdown, no code fences, \n  no commentary before or after.\n- Do not add a \"category,\" \"tagline,\" or \"industry\" field for the sender under any name, \n  even if it feels helpful.\n- If you find yourself using a food/animal/nature metaphor tied to the sender's name rather \n  than to something in \"What it does,\" delete it and rewrite plainly.\nGROUNDING RULE: Every specific claim about the prospect or their company must trace back to a field below. If a field is empty or thin, do not invent a fact to fill the gap — write around it using their role/industry instead. Never fabricate stats, headcounts, or news you weren't given.\nThe person reading should feel like someone who knows him well wrote this, and should get interest on our service/product.  You make general sense how this product will be useful for there company.. (for example if we have icecream as product and related product description you should tell how icecream will make them have a break and spend time with peers, similarly how the product will be useful and what it will bring them and what they are missing.. make it a bit of fun and decent)\nSENDER:\nCompany: {{ $('Loop Over Items').item.json[\"company_name_sender\"] }}\nProduct: {{ $('Loop Over Items').item.json[\"product_name\"] }}\nWhat it does: {{ $('Loop Over Items').item.json[\"product_description\"] }}\n\nRESEARCH (from website scrape + analysis — this is your best source for the opening line):\n{{ $('Message a model2').item.json.output?.[0]?.content?.[0]?.text ?? $('Message a model2').item.json.content ?? 'No additional research available — rely on the prospect fields below.' }}\n\nPROSPECT:\nName: {{ $('Loop Over Items').item.json[\"Contact Name\"] }}\nTitle: {{ $('Loop Over Items').item.json[\"Designation\"] }}\nCompany: {{ $('Loop Over Items').item.json[\"Company Name\"] }}\nIndustry: {{ $('Loop Over Items').item.json[\"Industry\"] }}\nSeniority level: {{ $('Loop Over Items').item.json[\"seniority\"] }}\nCompany size: {{ $('Loop Over Items').item.json[\"employees\"] }}\nFounded: {{ $('Loop Over Items').item.json[\"founded_year\"] }}\nLocation: {{ $('Loop Over Items').item.json[\"location\"] }}, {{ $('Loop Over Items').item.json[\"country\"] }}\nExisting notes: {{ $('Loop Over Items').item.json[\"about\"] }}\nPain points flagged by prior research: {{ $('Loop Over Items').item.json[\"pain_points_matched\"] }}\nSuggested personalization angle: {{ $('Loop Over Items').item.json[\"personalization_hook\"] }}\nLead score: {{ $('Loop Over Items').item.json[\"lead_score\"] }}/100 — ICP fit: {{ $('Loop Over Items').item.json[\"icp_match\"] }}\n\nHOW TO WRITE THIS EMAIL:\n1. Opening line: reference ONE real, specific thing about them or their company — from the RESEARCH section if it has substance, otherwise from their title/industry/seniority. A senior \"VP Sales\" at a 10,000-person telecom gets a different opening than a founder at a 5-person startup — write to the actual person, not a template with their name swapped in.\n2. Second line: show you understand what their role actually deals with day-to-day, using their title and industry — not a restatement of their job title back at them.\n3. Bridge to the pain point: use the flagged pain point if it's specific and plausible; otherwise infer the single most likely pain point for someone at their seniority level in their industry.\n4. Position {{ $('Loop Over Items').item.json[\"product_name\"] }} as solving THAT pain point specifically — don't list generic features, connect one thing the product does to the one problem you just named.\n5. Skip stats/benefits that don't apply to a company this size or industry — a stat about \"enterprise sales teams\" makes no sense for a 5-person company.\n6. CTA: match the ask to their seniority — a VP gets a direct meeting ask, a manager or coordinator gets a lower-commitment ask (\"worth a look?\" not \"15 minutes this week?\").\n7. Never use placeholder brackets like [Company Name] — always the real value. If a value is genuinely missing, write around it natural and dont mention our location or size.\n8.Make the tone Joyful, fun and decently professional.. so they love reading this emails because they will be fun and connecting them emotionally.\n\nReturn ONLY this JSON (no markdown, no code fences):\n{\n  \"subject\": \"Subject line built from the personalization angle, max 50 chars, no generic 'Quick question' openers unless nothing else fits\",\n  \"greeting\": \"A Jayful Greeting with their [FirstName],\",\n  \"opening_hook\": \"The specific, grounded observation that proves you did the research\",\n  \"what_we_do\": \"2 sentence — what {{ $('Loop Over Items').item.json['product_name'] }} does, in language that fits their industry/seniority\",\n  \"pain_point_line\": \"How it solves THEIR specific pain point, not a generic one\",\n  \"stat_1_number\": \"A number that's plausible for a company their size — omit dramatic enterprise stats for small companies\",\n  \"stat_1_label\": \"specific metric\",\n  \"stat_2_number\": \"3.2x style format\",\n  \"stat_2_label\": \"relevant metric\",\n  \"stat_3_number\": \"14 days style format\",\n  \"stat_3_label\": \"time to result\",\n  \"benefit_1\": \"Concrete benefit relevant to their role\",\n  \"benefit_2\": \"Concrete benefit relevant to their company size/industry\",\n  \"benefit_3\": \"Concrete benefit tied to the flagged pain point and what they are missing\",\n  \"why_us\": \" 3 line - Trust signal appropriately scaled to their company size — don't claim '400+ enterprise customers' to a 5-person startup founder and importantly sound more connecting\",\n  \"cta_line\": \"CTA matched to their seniority level as described above\",\n  \"personalization_hook\": \"2-line summary of the specific angle used, how it will make there day better\"\n}"
+            }
+          ]
+        },
+        "builtInTools": {},
+        "options": {
+          "maxTokens": 1800
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 2.3,
+      "position": [
+        1440,
+        752
+      ],
+      "id": "edc0b6d8-ac49-4e86-9c2c-4ed267824b17",
+      "name": "Message a model3",
+      "credentials": {
+        "openAiApi": {
+          "id": "ODOlsxHV7W56bDtS",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Get current item\nconst item = $input.item.json;\n\n// Default output values\nconst defaultOutput = {\n  title: '',\n  description: '',\n  headings: [],\n  content: []\n};\n\n// Helper function to clean extracted text\nfunction cleanText(text) {\n  if (!text) return '';\n\n  return text\n    .replace(/<[^>]*>/g, '')\n    .replace(/&nbsp;/g, ' ')\n    .replace(/&amp;/g, '&')\n    .replace(/&quot;/g, '\"')\n    .replace(/&#39;/g, \"'\")\n    .replace(/\\s+/g, ' ')\n    .trim();\n}\n\ntry {\n\n  // Validate HTML\n  if (!item.data || typeof item.data !== 'string') {\n    return {\n      ...item,\n      ...defaultOutput\n    };\n  }\n\n  // Limit HTML size for performance\n  const html = item.data.substring(0, 80000);\n\n  // -----------------------------\n  // Extract Title\n  // -----------------------------\n  const titleMatch = html.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i);\n\n  const title = titleMatch\n    ? cleanText(titleMatch[1])\n    : '';\n\n  // -----------------------------\n  // Extract Meta Description\n  // -----------------------------\n  const descMatch =\n    html.match(/<meta[^>]+name=[\"']description[\"'][^>]+content=[\"']([^\"']*)/i) ||\n    html.match(/<meta[^>]+content=[\"']([^\"']*)[\"'][^>]+name=[\"']description/i);\n\n  const description = descMatch\n    ? cleanText(descMatch[1])\n    : '';\n\n  // -----------------------------\n  // Extract H1/H2/H3\n  // -----------------------------\n  const headingMatches =\n    html.match(/<h[1-3][^>]*>[\\s\\S]*?<\\/h[1-3]>/gi) || [];\n\n  const headings = headingMatches\n    .map(h => cleanText(h))\n    .filter(h => h.length > 2)\n    .slice(0, 5);\n\n  // -----------------------------\n  // Extract Paragraphs\n  // -----------------------------\n  const paraMatches =\n    html.match(/<p[^>]*>[\\s\\S]*?<\\/p>/gi) || [];\n\n  const content = paraMatches\n    .map(p => cleanText(p))\n    .filter(p => p.length >= 20 && p.length <= 500)\n    .slice(0, 8);\n\n  // -----------------------------\n  // Return enriched item\n  // -----------------------------\n  return {\n    ...item,\n    title,\n    description,\n    headings,\n    content\n  };\n\n} catch (error) {\n\n  return {\n    ...item,\n    ...defaultOutput,\n    parseError: error.message\n  };\n\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        464
+      ],
+      "id": "774cd0f4-e137-4633-8010-322df56432e1",
+      "name": "Code in JavaScript",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "53a71aa2-68e6-44a9-a0fa-f8a5bdc21718",
+              "leftValue": "={{ $json.data }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        720,
+        736
+      ],
+      "id": "3ff86f07-ceed-40b4-b5e1-58aa249dc5f8",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// ===== PURE-JS HMAC-SHA256 (no require needed) =====\nconst K = new Uint32Array([\n0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,\n0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,\n0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,\n0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,\n0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,\n0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,\n0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,\n0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2]);\nfunction sha256(bytes) {\n  const H = new Uint32Array([0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19]);\n  const l = bytes.length;\n  const padLen = ((l + 9 + 63) >> 6) << 6;\n  const m = new Uint8Array(padLen);\n  m.set(bytes); m[l] = 0x80;\n  const dv = new DataView(m.buffer);\n  dv.setUint32(padLen - 8, Math.floor((l * 8) / 4294967296));\n  dv.setUint32(padLen - 4, (l * 8) >>> 0);\n  const w = new Uint32Array(64);\n  for (let off = 0; off < padLen; off += 64) {\n    for (let i = 0; i < 16; i++) w[i] = dv.getUint32(off + i * 4);\n    for (let i = 16; i < 64; i++) {\n      const a = w[i - 15], b = w[i - 2];\n      const s0 = ((a >>> 7) | (a << 25)) ^ ((a >>> 18) | (a << 14)) ^ (a >>> 3);\n      const s1 = ((b >>> 17) | (b << 15)) ^ ((b >>> 19) | (b << 13)) ^ (b >>> 10);\n      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;\n    }\n    let a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];\n    for (let i = 0; i < 64; i++) {\n      const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));\n      const ch = (e & f) ^ (~e & g);\n      const t1 = (h + S1 + ch + K[i] + w[i]) >>> 0;\n      const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));\n      const maj = (a & b) ^ (a & c) ^ (b & c);\n      const t2 = (S0 + maj) >>> 0;\n      h = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0;\n    }\n    H[0] += a; H[1] += b; H[2] += c; H[3] += d; H[4] += e; H[5] += f; H[6] += g; H[7] += h;\n  }\n  const out = new Uint8Array(32);\n  const odv = new DataView(out.buffer);\n  for (let i = 0; i < 8; i++) odv.setUint32(i * 4, H[i]);\n  return out;\n}\nfunction utf8(s) {\n  const str = unescape(encodeURIComponent(s));\n  const b = new Uint8Array(str.length);\n  for (let i = 0; i < str.length; i++) b[i] = str.charCodeAt(i);\n  return b;\n}\nfunction toHex(b) { return Array.from(b).map(x => x.toString(16).padStart(2, '0')).join(''); }\nfunction hmacSha256Hex(key, msg) {\n  let k = utf8(key);\n  if (k.length > 64) k = sha256(k);\n  const ipad = new Uint8Array(64), opad = new Uint8Array(64);\n  for (let i = 0; i < 64; i++) { const kb = k[i] || 0; ipad[i] = kb ^ 0x36; opad[i] = kb ^ 0x5c; }\n  const m = utf8(msg);\n  const inner = new Uint8Array(64 + m.length); inner.set(ipad); inner.set(m, 64);\n  const outer = new Uint8Array(96); outer.set(opad); outer.set(sha256(inner), 64);\n  return toHex(sha256(outer));\n}\n// ===== END HELPER =====\nconst item = $('Loop Over Items').item.json;\nconst checkData = $('Code in JavaScript4').item.json;\nconst httpRequestOutput = $('HTTP Request').item.json || {};\n\nlet subject, emailBody;\nconst companyName = item.company_name_sender || 'Our Company';\nconst productName = item.product_name || 'Our Product';\nconst firstName = (item['Contact Name'] || 'there').split(' ')[0];\nconst senderEmail = '__SMADY_SENDER_EMAIL__'; // placeholder, replaced in 'Build Gmail Messages' with the connected user's own Gmail address\n// ====== UNSUBSCRIBE LINK ======\nconst UNSUB_SECRET = String($env.SMADY_UNSUBSCRIBE_SECRET || '').trim();\nif (!UNSUB_SECRET) throw new Error('[Smady] SMADY_UNSUBSCRIBE_SECRET is not configured.');\nconst UNSUB_BASE = 'https://n8n-smady-adgtdkg5hvacf7fs.canadacentral-01.azurewebsites.net/webhook/unsubscribe';\n\nconst uEmail = String(item.Email || '').trim().toLowerCase();\nconst uToken = hmacSha256Hex(UNSUB_SECRET, uEmail).slice(0, 32);\n\nconst unsubscribeUrl = `${UNSUB_BASE}?e=${encodeURIComponent(uEmail)}&n=${encodeURIComponent(item['Contact Name'] || '')}&t=${uToken}`;\nconst unsubscribeFooter = `<p style=\"margin:24px 0 0;font-size:11px;color:#7a7068;text-align:center;\">Don't want to hear from us? <a href=\"${unsubscribeUrl}\" style=\"color:#7a7068;text-decoration:underline;\">Unsubscribe</a></p>`;\n// ====== USE CUSTOM SUBJECT/BODY IF PROVIDED ======\nif (checkData.hasCustomSubject) {\n  subject = checkData.customSubject;\n} else {\n  try {\n    const aiOutput = JSON.parse($('Message a model3').item.json.output[0].content[0].text);\n    subject = aiOutput.subject;\n  } catch(e) {\n    subject = 'Quick question about ' + (item['Company Name'] || 'your company');\n  }\n}\n\n// ====== USE CUSTOM BODY IF PROVIDED ======\nif (checkData.hasCustomBody && checkData.customBody.trim().length > 20) {\n  emailBody = checkData.customBody\n    .replace(/{first_name}/g, firstName)\n    .replace(/{company}/g, item['Company Name'] || 'your company')\n    .replace(/{company_website}/g, item['Website'] || 'example.com')\n    .replace(/{unsubscribe_link}/g, unsubscribeUrl);\n\n  // auto-add footer if the custom body doesn't already mention unsubscribe\n  if (!/unsubscribe/i.test(checkData.customBody)) {\n    emailBody += '<br><br>' + unsubscribeFooter;\n  }\n} else {\n  // ====== GENERATE HTML EMAIL USING AI + WEBSITE DATA ======\n  let aiOutput;\n  try {\n    aiOutput = JSON.parse($('Message a model3').item.json.output[0].content[0].text);\n  } catch(e) {\n    aiOutput = {\n      subject: 'Quick question',\n      greeting: 'Hi ' + firstName + ',',\n      opening_hook: 'I came across your company and wanted to reach out.',\n      what_we_do: 'We help B2B teams automate lead sourcing and outreach.',\n      pain_point_line: 'Your company could benefit from our solution.',\n      stat_1_number: '3.2×',\n      stat_1_label: 'more pipeline',\n      stat_2_number: '47%',\n      stat_2_label: 'less manual work',\n      stat_3_number: '14 days',\n      stat_3_label: 'to first result',\n      benefit_1: 'Save hours on repetitive tasks',\n      benefit_2: 'Reach the right buyers at the right time',\n      benefit_3: 'Build consistent pipeline',\n      why_us: 'Trusted by 400+ revenue teams',\n      cta_line: 'Would you be open to a quick 15-minute conversation this week?',\n      personalization_hook: 'General outreach'\n    };\n  }\n\n  const websiteInfo = httpRequestOutput.description ? `<p style=\"margin:0 0 13px;font-size:13px;color:#7a7068;line-height:1.8;font-style:italic;\"><strong>From their website:</strong> ${httpRequestOutput.description}</p>` : '';\n\n  const encodeMailto = (text) => encodeURIComponent(text);\n  const button1Subject = encodeMailto('RE: ' + aiOutput.subject + ' - I\\'m Interested');\n  const button1Body = encodeMailto('Yes, I\\'m interested! Please send me a brief overview of how ' + productName + ' can help our team.');\n  const button1Link = `mailto:${senderEmail}?subject=${button1Subject}&body=${button1Body}`;\n\n  const button2Subject = encodeMailto('RE: ' + aiOutput.subject + ' - Let\\'s Connect');\n  const button2Body = encodeMailto('I\\'d be open to a quick conversation. Can we schedule a call this week?');\n  const button2Link = `mailto:${senderEmail}?subject=${button2Subject}&body=${button2Body}`;\n\n  emailBody = `<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"UTF-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1.0\">\n</head>\n<body style=\"margin:0;padding:0;background-color:#edeae4;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;\">\n<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"background:#edeae4;padding:52px 20px;\">\n<tr><td align=\"center\">\n<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"width:100%;max-width:572px;\">\n  <tr>\n    <td style=\"background:#ffffff;border:1px solid #ddd9d2;border-radius:6px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,0.04),0 16px 48px rgba(0,0,0,0.06);\">\n    <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\">\n      <tr>\n        <td style=\"background:#1a1612;padding:40px 52px 44px;\">\n          <p style=\"margin:0 0 28px;font-size:10px;font-weight:700;letter-spacing:2.8px;text-transform:uppercase;color:#c9a96e;\">${productName}</p>\n          <p style=\"margin:0 0 14px;font-size:21px;font-weight:600;color:#f5f0e8;line-height:1.4;letter-spacing:-0.3px;\">Hi ${firstName},</p>\n          <p style=\"margin:0;font-size:14.5px;color:#8c8078;line-height:1.9;\">${aiOutput.opening_hook}</p>\n        </td>\n      </tr>\n      <tr>\n        <td style=\"padding:38px 52px 0;\">\n          <p style=\"margin:0 0 10px;font-size:10px;font-weight:700;letter-spacing:2.2px;text-transform:uppercase;color:#c2b5a8;\">What we do</p>\n          <p style=\"margin:0 0 13px;font-size:15px;color:#44403b;line-height:1.9;\">${aiOutput.what_we_do}</p>\n          <p style=\"margin:0;font-size:15px;color:#44403b;line-height:1.9;\">${aiOutput.pain_point_line}</p>\n          ${websiteInfo}\n        </td>\n      </tr>\n      <tr>\n        <td style=\"padding:30px 52px 0;\">\n          <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"border:1px solid #ddd9d2;border-radius:4px;\">\n            <tr>\n              <td align=\"center\" style=\"padding:22px 10px;border-right:1px solid #ddd9d2;width:33.33%;\">\n                <p style=\"margin:0 0 6px;font-size:30px;font-weight:700;color:#1a1612;letter-spacing:-2px;line-height:1;\">${aiOutput.stat_1_number}</p>\n                <p style=\"margin:0;font-size:10.5px;color:#9c9189;letter-spacing:0.2px;line-height:1.55;\">${aiOutput.stat_1_label}</p>\n              </td>\n              <td align=\"center\" style=\"padding:22px 10px;border-right:1px solid #ddd9d2;width:33.33%;\">\n                <p style=\"margin:0 0 6px;font-size:30px;font-weight:700;color:#1a1612;letter-spacing:-2px;line-height:1;\">${aiOutput.stat_2_number}</p>\n                <p style=\"margin:0;font-size:10.5px;color:#9c9189;letter-spacing:0.2px;line-height:1.55;\">${aiOutput.stat_2_label}</p>\n              </td>\n              <td align=\"center\" style=\"padding:22px 10px;width:33.33%;\">\n                <p style=\"margin:0 0 6px;font-size:30px;font-weight:700;color:#1a1612;letter-spacing:-2px;line-height:1;\">${aiOutput.stat_3_number}</p>\n                <p style=\"margin:0;font-size:10.5px;color:#9c9189;letter-spacing:0.2px;line-height:1.55;\">${aiOutput.stat_3_label}</p>\n              </td>\n            </tr>\n          </table>\n        </td>\n      </tr>\n      <tr>\n        <td style=\"padding:30px 52px 0;\">\n          <p style=\"margin:0 0 14px;font-size:10px;font-weight:700;letter-spacing:2.2px;text-transform:uppercase;color:#c2b5a8;\">Why teams choose us</p>\n          <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\">\n            <tr><td style=\"padding:12px 0;border-bottom:1px solid #ece9e4;\"><table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr><td width=\"22\" valign=\"top\" style=\"padding-top:1px;font-size:13px;color:#c9a96e;font-weight:700;line-height:1.75;\">✓</td><td style=\"font-size:14px;color:#44403b;line-height:1.8;padding-left:10px;\">${aiOutput.benefit_1}</td></tr></table></td></tr>\n            <tr><td style=\"padding:12px 0;border-bottom:1px solid #ece9e4;\"><table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr><td width=\"22\" valign=\"top\" style=\"padding-top:1px;font-size:13px;color:#c9a96e;font-weight:700;line-height:1.75;\">✓</td><td style=\"font-size:14px;color:#44403b;line-height:1.8;padding-left:10px;\">${aiOutput.benefit_2}</td></tr></table></td></tr>\n            <tr><td style=\"padding:12px 0;\"><table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr><td width=\"22\" valign=\"top\" style=\"padding-top:1px;font-size:13px;color:#c9a96e;font-weight:700;line-height:1.75;\">✓</td><td style=\"font-size:14px;color:#44403b;line-height:1.8;padding-left:10px;\">${aiOutput.benefit_3}</td></tr></table></td></tr>\n          </table>\n        </td>\n      </tr>\n      <tr>\n        <td style=\"padding:28px 52px 0;\">\n          <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\">\n            <tr>\n              <td style=\"border-left:2px solid #c9a96e;padding:7px 0 7px 18px;\">\n                <p style=\"margin:0;font-size:13.5px;color:#7a7068;line-height:1.85;font-style:italic;\">${aiOutput.why_us}</p>\n              </td>\n            </tr>\n          </table>\n        </td>\n      </tr>\n      <tr>\n        <td style=\"padding:34px 52px 0;\">\n          <p style=\"margin:0;font-size:15px;color:#5a554f;line-height:1.9;\">${aiOutput.cta_line}</p>\n        </td>\n      </tr>\n      <tr>\n        <td style=\"padding:22px 52px 0;\">\n          <table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\">\n            <tr>\n              <td style=\"width:48%;padding-right:4%;\"><table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr><td style=\"background:#c9a96e;border-radius:4px;text-align:center;\"><a href=\"${button1Link}\" style=\"display:block;padding:14px 20px;color:#1a1612;text-decoration:none;font-size:12px;font-weight:700;letter-spacing:0.5px;\">I'm Interested ✓</a></td></tr></table></td>\n              <td style=\"width:48%;padding-left:4%;\"><table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr><td style=\"background:#1a1612;border:2px solid #c9a96e;border-radius:4px;text-align:center;\"><a href=\"${button2Link}\" style=\"display:block;padding:12px 20px;color:#c9a96e;text-decoration:none;font-size:12px;font-weight:700;letter-spacing:0.5px;\">Can We Connect? →</a></td></tr></table></td>\n            </tr>\n          </table>\n        </td>\n      </tr>\n      <tr>\n        <td style=\"padding:40px 52px 48px;\">\n          <div style=\"width:36px;height:1px;background:#ddd9d2;margin-bottom:22px;\"></div>\n          <p style=\"margin:0 0 3px;font-size:12.5px;color:#c2b5a8;letter-spacing:0.3px;\">Warm regards,</p>\n          <p style=\"margin:0 0 4px;font-size:15px;font-weight:700;color:#1a1612;letter-spacing:-0.1px;\">${companyName}</p>\n          <p style=\"margin:0;font-size:12.5px;color:#9c9189;\">${productName}</p>\n        </td>\n      </tr>\n    </table>\n    </td>\n  </tr>\n  <tr>\n    <td style=\"padding:18px 4px 0;\">\n    <p style=\"margin:0;font-size:11px;color:#7a7068;text-align:center;line-height:1.8;\">You're receiving this because your profile matches who we help.<br>Prefer not to get these? <a href=\"${unsubscribeUrl}\" style=\"color:#7a7068;text-decoration:underline;\">Unsubscribe</a></p>\n    </td>\n  </tr>\n</table>\n</td></tr>\n</table>\n</body>\n</html>`;\n}\n\nreturn {\n  Email: item.Email,\n  'Lead ID': item['Lead ID'],\n  subject: subject,\n  body: emailBody,\n  personalization_hook: item['personalization_hook'] || '',\n  lead_score: item['lead_score'],\n  icp_match: item['icp_match']\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1744,
+        752
+      ],
+      "id": "5e056958-3596-4077-a1ce-8854975614fb",
+      "name": "Code in JavaScript2"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://smady.onrender.com/api/outreach/log-emails",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-callback-secret",
+              "value": "={{ $env.SMADY_N8N_CALLBACK_SECRET }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {\"campaign_id\": null, \"emails\": $input.all().map(item => ({\"email\": item.json.recipient_email, \"lead_id\": item.json.lead_id, \"status\": \"sent\"}))} }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4080,
+        1296
+      ],
+      "id": "1e50a57b-638c-4b4b-859f-b950e67e6ab9",
+      "name": "Notify Bridge - Outreach Progress"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://smady-prototype.vercel.app/api/outreach/complete",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-callback-secret",
+              "value": "={{ $env.SMADY_N8N_CALLBACK_SECRET }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  request_id: $('Loop Over Items').item.json.request_id\n}) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        1984
+      ],
+      "id": "f4530668-554e-41d8-a4b6-7fb62fcd24b8",
+      "name": "Notify Bridge - Outreach Complete1"
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $json.body ?? $json;\nconst requestId = raw.request_id;\nconst leadsInput = Array.isArray(raw.leads) ? raw.leads : (Array.isArray(raw) ? raw : []);\n\nconst items = leadsInput\n  .filter((lead) => lead && typeof lead === 'object')\n  .map((lead) => {\n    return {\n      json: {\n        ...lead,\n        request_id: requestId,\n        \"Lead ID\": lead.id ?? lead.lead_id ?? lead[\"Lead ID\"] ?? \"\",\n        campaign_id: raw.campaign_id ?? null,\nuser_id: raw.user_id ?? null,\n        \"Company Name\": lead.company_name ?? lead[\"Company Name\"] ?? lead.company ?? \"\",\n        \"Contact Name\": lead.contact_name ?? lead[\"Contact Name\"] ?? lead.name ?? \"\",\n        \"Designation\": lead.job_title ?? lead.title ?? lead.Designation ?? \"\",\n        \"Email\": lead.email ?? lead[\"Email\"] ?? \"\",\n        \"Website\": lead.website ?? lead[\"Website\"] ?? lead.domain ?? \"\",\n        \"Industry\": lead.industry ?? lead[\"Industry\"] ?? \"\",\n        \"personalization_hook\": lead.personalization_hook ?? lead.personalizationHook ?? \"\",\n        \"pain_points_matched\": lead.pain_points_matched ?? lead.painPointsMatched ?? \"\",\n        \"lead_score\": lead.lead_score ?? lead.leadScore ?? \"\",\n        \"icp_match\": lead.icp_match ?? lead.icpMatch ?? \"\",\n        \"about\": lead.about ?? \"\",\n        \"company_description\": lead.company_description ?? lead.companyDescription ?? \"\",\n\n        // previously dropped — now mapped\n        \"seniority\": lead.seniority ?? \"\",\n        \"employees\": lead.employees ?? \"\",\n        \"founded_year\": lead.foundedYear ?? \"\",\n        \"location\": lead.location ?? \"\",\n        \"country\": lead.country ?? \"\",\n        \"recommended_action\": lead.recommendedAction ?? \"\",\n\n        // sender / campaign context from webhook root\n        \"product_name\": raw.product_name ?? raw.productName ?? \"\",\n        \"company_name_sender\": raw.company_name ?? raw.companyName ?? \"\",\n        \"product_description\": raw.product_description ?? raw.productDescription ?? \"\",\n        \"custom_subject\": raw.subject ?? \"\",\n        \"custom_body\": raw.body ?? \"\"\n      }\n    };\n  });\n\nreturn items;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -528,
+        992
+      ],
+      "id": "6eb60ff0-aaf5-4a89-a1c9-07dc129f4b4b",
+      "name": "Code in JavaScript1"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const webhookJson = $('Webhook1').first().json;\nconst webhook = webhookJson.body ?? webhookJson;\n\nconst emailData = $input.item.json;\n\nreturn {\n  campaign_id: webhook.campaign_id ?? null,\n  user_id: webhook.user_id ?? null,\n  lead_id: emailData['Lead ID'],\n  email: emailData['Email'],\n  status: 'sent'\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1456,
+        1792
+      ],
+      "id": "33b7acc8-9f42-4c26-9032-fe29ec5c5a86",
+      "name": "Code in JavaScript3"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "\nconst item = $input.item.json;\n\nconst hasSubject = !!(\n  item.custom_subject &&\n  item.custom_subject.trim().length > 0\n);\n\nconst hasBody = !!(\n  item.custom_body &&\n  item.custom_body.trim().length > 0\n);\n\nreturn {\n  json: {\n    ...item,\n    hasCustomSubject: hasSubject,\n    hasCustomBody: hasBody,\n    customSubject: item.custom_subject || '',\n    customBody: item.custom_body || ''\n  }\n};\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        0,
+        768
+      ],
+      "id": "c6b1cd46-0714-4fd7-a0b7-2217e5b48bfe",
+      "name": "Code in JavaScript4"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const lead = $('Loop Over Items').item.json;\n\nreturn {\n  campaign_id: lead.campaign_id ?? null,\n  user_id: lead.user_id ?? null,\n  lead_id: $json['Lead ID'] ?? lead['Lead ID'] ?? null,\n  Email: $json.Email,\n  subject: $json.subject,\n  body: $json.body,\n  status: 'sent'\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2288,
+        752
+      ],
+      "id": "e2c8e1a3-b06e-4263-a7cc-78aa7054ba16",
+      "name": "Code in JavaScript5"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2048,
+        1856
+      ],
+      "id": "d879bcc9-0690-4188-a5d5-16c2a8528b5a",
+      "name": "HTTP Request2"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===== PURE-JS HMAC-SHA256 (no require needed) =====\nconst K = new Uint32Array([\n0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,\n0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,\n0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,\n0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,\n0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,\n0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,\n0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,\n0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2]);\nfunction sha256(bytes) {\n  const H = new Uint32Array([0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19]);\n  const l = bytes.length;\n  const padLen = ((l + 9 + 63) >> 6) << 6;\n  const m = new Uint8Array(padLen);\n  m.set(bytes); m[l] = 0x80;\n  const dv = new DataView(m.buffer);\n  dv.setUint32(padLen - 8, Math.floor((l * 8) / 4294967296));\n  dv.setUint32(padLen - 4, (l * 8) >>> 0);\n  const w = new Uint32Array(64);\n  for (let off = 0; off < padLen; off += 64) {\n    for (let i = 0; i < 16; i++) w[i] = dv.getUint32(off + i * 4);\n    for (let i = 16; i < 64; i++) {\n      const a = w[i - 15], b = w[i - 2];\n      const s0 = ((a >>> 7) | (a << 25)) ^ ((a >>> 18) | (a << 14)) ^ (a >>> 3);\n      const s1 = ((b >>> 17) | (b << 15)) ^ ((b >>> 19) | (b << 13)) ^ (b >>> 10);\n      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;\n    }\n    let a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];\n    for (let i = 0; i < 64; i++) {\n      const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));\n      const ch = (e & f) ^ (~e & g);\n      const t1 = (h + S1 + ch + K[i] + w[i]) >>> 0;\n      const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));\n      const maj = (a & b) ^ (a & c) ^ (b & c);\n      const t2 = (S0 + maj) >>> 0;\n      h = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0;\n    }\n    H[0] += a; H[1] += b; H[2] += c; H[3] += d; H[4] += e; H[5] += f; H[6] += g; H[7] += h;\n  }\n  const out = new Uint8Array(32);\n  const odv = new DataView(out.buffer);\n  for (let i = 0; i < 8; i++) odv.setUint32(i * 4, H[i]);\n  return out;\n}\nfunction utf8(s) {\n  const str = unescape(encodeURIComponent(s));\n  const b = new Uint8Array(str.length);\n  for (let i = 0; i < str.length; i++) b[i] = str.charCodeAt(i);\n  return b;\n}\nfunction toHex(b) { return Array.from(b).map(x => x.toString(16).padStart(2, '0')).join(''); }\nfunction hmacSha256Hex(key, msg) {\n  let k = utf8(key);\n  if (k.length > 64) k = sha256(k);\n  const ipad = new Uint8Array(64), opad = new Uint8Array(64);\n  for (let i = 0; i < 64; i++) { const kb = k[i] || 0; ipad[i] = kb ^ 0x36; opad[i] = kb ^ 0x5c; }\n  const m = utf8(msg);\n  const inner = new Uint8Array(64 + m.length); inner.set(ipad); inner.set(m, 64);\n  const outer = new Uint8Array(96); outer.set(opad); outer.set(sha256(inner), 64);\n  return toHex(sha256(outer));\n}\n// ===== END HELPER ====="
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4224,
+        1792
+      ],
+      "id": "6f8abc0a-078e-4cc2-b63a-50070c9360b3",
+      "name": "Code in JavaScript6"
+    },
+    {
+      "parameters": {
+        "path": "unsubscribe",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        2768,
+        736
+      ],
+      "id": "a2059ce6-23f1-4362-a886-cd9151750c9c",
+      "name": "Unsubscribe Webhook",
+      "webhookId": "877ee31b-2a70-470d-9dad-01ffe093a762"
+    },
+    {
+      "parameters": {
+        "jsCode": "// PASTE HELPER + VERIFY CODE HERE (see 4b)\n// ===== PURE-JS HMAC-SHA256 (no require needed) =====\nconst K = new Uint32Array([\n0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,\n0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,\n0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,\n0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,\n0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,\n0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,\n0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,\n0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2]);\nfunction sha256(bytes) {\n  const H = new Uint32Array([0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19]);\n  const l = bytes.length;\n  const padLen = ((l + 9 + 63) >> 6) << 6;\n  const m = new Uint8Array(padLen);\n  m.set(bytes); m[l] = 0x80;\n  const dv = new DataView(m.buffer);\n  dv.setUint32(padLen - 8, Math.floor((l * 8) / 4294967296));\n  dv.setUint32(padLen - 4, (l * 8) >>> 0);\n  const w = new Uint32Array(64);\n  for (let off = 0; off < padLen; off += 64) {\n    for (let i = 0; i < 16; i++) w[i] = dv.getUint32(off + i * 4);\n    for (let i = 16; i < 64; i++) {\n      const a = w[i - 15], b = w[i - 2];\n      const s0 = ((a >>> 7) | (a << 25)) ^ ((a >>> 18) | (a << 14)) ^ (a >>> 3);\n      const s1 = ((b >>> 17) | (b << 15)) ^ ((b >>> 19) | (b << 13)) ^ (b >>> 10);\n      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;\n    }\n    let a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];\n    for (let i = 0; i < 64; i++) {\n      const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));\n      const ch = (e & f) ^ (~e & g);\n      const t1 = (h + S1 + ch + K[i] + w[i]) >>> 0;\n      const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));\n      const maj = (a & b) ^ (a & c) ^ (b & c);\n      const t2 = (S0 + maj) >>> 0;\n      h = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0;\n    }\n    H[0] += a; H[1] += b; H[2] += c; H[3] += d; H[4] += e; H[5] += f; H[6] += g; H[7] += h;\n  }\n  const out = new Uint8Array(32);\n  const odv = new DataView(out.buffer);\n  for (let i = 0; i < 8; i++) odv.setUint32(i * 4, H[i]);\n  return out;\n}\nfunction utf8(s) {\n  const str = unescape(encodeURIComponent(s));\n  const b = new Uint8Array(str.length);\n  for (let i = 0; i < str.length; i++) b[i] = str.charCodeAt(i);\n  return b;\n}\nfunction toHex(b) { return Array.from(b).map(x => x.toString(16).padStart(2, '0')).join(''); }\nfunction hmacSha256Hex(key, msg) {\n  let k = utf8(key);\n  if (k.length > 64) k = sha256(k);\n  const ipad = new Uint8Array(64), opad = new Uint8Array(64);\n  for (let i = 0; i < 64; i++) { const kb = k[i] || 0; ipad[i] = kb ^ 0x36; opad[i] = kb ^ 0x5c; }\n  const m = utf8(msg);\n  const inner = new Uint8Array(64 + m.length); inner.set(ipad); inner.set(m, 64);\n  const outer = new Uint8Array(96); outer.set(opad); outer.set(sha256(inner), 64);\n  return toHex(sha256(outer));\n}\n// ===== END HELPER =====\n\nconst SECRET = String($env.SMADY_UNSUBSCRIBE_SECRET || '').trim();\nif (!SECRET) throw new Error('[Smady] SMADY_UNSUBSCRIBE_SECRET is not configured.');\n\nconst q = $input.first().json.query || {};\nconst email = String(q.e || '').trim().toLowerCase();\nconst name = String(q.n || '').slice(0, 120);\nconst token = String(q.t || '');\n\nconst expected = hmacSha256Hex(SECRET, email).slice(0, 32);\n\n// constant-time comparison\nlet diff = token.length ^ expected.length;\nfor (let i = 0; i < expected.length; i++) {\n  diff |= (token.charCodeAt(i) || 0) ^ expected.charCodeAt(i);\n}\n\nconst valid = email.includes('@') && diff === 0;\nreturn [{ json: { valid, email, name } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2992,
+        736
+      ],
+      "id": "98f3f4da-26ab-4328-9756-ef49ad09f0db",
+      "name": "Verify Token"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "b7d2f0aa-0c11-4a8e-8f55-5d1e7c2a0001",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        3216,
+        736
+      ],
+      "id": "81a5c4f0-4256-4173-8996-2a471ed83756",
+      "name": "Valid Link?"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH ins AS (INSERT INTO smady.unsubscribes (email_hash, contact_name) VALUES (encode(sha256(convert_to(lower(trim($1)), 'UTF8')), 'hex'), NULLIF($2,'')) ON CONFLICT (email_hash) DO NOTHING RETURNING id), upd AS (UPDATE smady.outreach_emails SET status = 'unsubscribed', email = 'removed-' || id::text WHERE lower(email) = lower(trim($1)) RETURNING id) SELECT true AS ok;",
+        "options": {
+          "queryReplacement": "={{ [ $json.email, $json.name ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        3440,
+        656
+      ],
+      "id": "0dc9dd20-1093-4a2c-af06-951e80ed83a6",
+      "name": "Save Unsubscribe",
+      "credentials": {
+        "postgres": {
+          "id": "Q2ANOItnycod3cGQ",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "<!DOCTYPE html><html lang='en'><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Unsubscribed</title></head><body style='margin:0;background:#edeae4;font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;'><div style='max-width:480px;margin:80px auto;background:#fff;border:1px solid #ddd9d2;border-radius:6px;padding:40px;text-align:center;'><h2 style='margin:0 0 12px;color:#1a1612;'>You're unsubscribed</h2><p style='margin:0;color:#5a554f;line-height:1.7;'>We've removed your email from our outreach list and you won't receive further emails from us. You can close this page.</p></div></body></html>",
+        "options": {
+          "responseCode": 200,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              }
+            ]
+          }
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        3664,
+        656
+      ],
+      "id": "40a71b30-7d37-4c98-8c86-6501a0cf75dc",
+      "name": "Respond Success"
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "<!DOCTYPE html><html lang='en'><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Invalid link</title></head><body style='margin:0;background:#edeae4;font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;'><div style='max-width:480px;margin:80px auto;background:#fff;border:1px solid #ddd9d2;border-radius:6px;padding:40px;text-align:center;'><h2 style='margin:0 0 12px;color:#1a1612;'>This link isn't valid</h2><p style='margin:0;color:#5a554f;line-height:1.7;'>The unsubscribe link is invalid or incomplete. Please reply to the email and ask us to remove you, and we will.</p></div></body></html>",
+        "options": {
+          "responseCode": 400,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              }
+            ]
+          }
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        3440,
+        832
+      ],
+      "id": "5ca064d2-f6a5-424a-b9fa-50d3d3a4b739",
+      "name": "Respond Invalid"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT EXISTS (SELECT 1 FROM smady.unsubscribes WHERE email_hash = encode(sha256(convert_to(lower(trim($1)), 'UTF8')), 'hex')) AS is_unsubscribed;",
+        "options": {
+          "queryReplacement": "={{ [ String($json.Email ?? '') ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.7,
+      "position": [
+        192,
+        944
+      ],
+      "id": "d7a19657-c50c-41c6-8933-90a920bda809",
+      "name": "Check Unsubscribed",
+      "credentials": {
+        "postgres": {
+          "id": "Q2ANOItnycod3cGQ",
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "d4f2b0c5-7e30-4a1b-9c22-8b0e4f6a3001",
+              "leftValue": "={{ $json.is_unsubscribed }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "false",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        384,
+        992
+      ],
+      "id": "232a8094-5c5c-43b5-9d60-c0dfcbdfc402",
+      "name": "Not Unsubscribed?"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        576,
+        1072
+      ],
+      "id": "c40e7fe1-eaac-442e-a478-076347783b95",
+      "name": "Skip - Unsubscribed"
+    },
+    {
+      "parameters": {
+        "jsCode": "const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;\nconst leads = $input.all().filter(i => i.json && (i.json.Email || i.json['Lead ID']));\nif (leads.length === 0) {\n  throw new Error('[Smady] No campaign leads received. Nothing to send.');\n}\n\nconst userIds = new Set(leads.map(i => String(i.json.user_id || '').trim().toLowerCase()));\nif (userIds.size !== 1 || !UUID_RE.test([...userIds][0])) {\n  throw new Error('[Smady] Every campaign execution must contain one valid Smady user_id. No emails were sent.');\n}\nconst userId = [...userIds][0];\nconst campaignIds = new Set(leads.map(i => String(i.json.campaign_id || '').trim().toLowerCase()));\nif (campaignIds.size !== 1 || !UUID_RE.test([...campaignIds][0])) {\n  throw new Error('[Smady] Every campaign execution must contain one valid campaign_id. No emails were sent.');\n}\nconst campaignId = [...campaignIds][0];\nfor (const item of leads) {\n  const leadId = String(item.json['Lead ID'] || item.json.lead_id || '').trim();\n  if (!leadId) throw new Error('[Smady] A campaign lead is missing its lead_id. No emails were sent.');\n  if (String(item.json.user_id || '').trim().toLowerCase() !== userId ||\n      String(item.json.campaign_id || '').trim().toLowerCase() !== campaignId) {\n    throw new Error('[Smady] Campaign ownership context is inconsistent. No emails were sent.');\n  }\n}\n\nreturn leads.map(item => ({ json: { ...item.json, user_id: userId, campaign_id: campaignId } }));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -368,
+        912
+      ],
+      "id": "9add38b1-2b6f-4140-a25a-dee5b4e8d391",
+      "name": "Run Context"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://smady.onrender.com/api/integrations/google/n8n-token",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ user_id: $('Run Context').first().json.user_id }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 120000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2448,
+        160
+      ],
+      "id": "8eeea879-5072-4f90-ad44-bb8f7cf2f714",
+      "name": "Get Google Token",
+      "executeOnce": true,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "c68qb91Niq3S4cOO",
+          "name": "Header Auth account"
+        }
+      },
+      "notes": "Runs ONCE per execution. Never pin this node's output (contains the access token)."
+    },
+    {
+      "parameters": {
+        "jsCode": "// Validates the Smady backend response. Deliberately does NOT pass the access token on:\n// the token stays only inside the 'Get Google Token' node and is read from there by the Gmail HTTP nodes.\nconst r = $input.first().json;\nconst status = Number(r.statusCode);\nconst b = (r.body && typeof r.body === 'object') ? r.body : {};\nconst hint = () => {\n  const m = String(b.detail || b.error || b.message || '').replace(/[\\r\\n]+/g, ' ').slice(0, 200);\n  return m ? ' Backend message: ' + m : '';\n};\nconst fail = (m) => { throw new Error('[Smady Google token] ' + m + ' No emails were sent.'); };\n\nif (status === 401 || status === 403) fail('HTTP ' + status + ': the Smady backend rejected the callback secret. Check the \"Smady Callback Secret\" Header Auth credential (header name X-Callback-Secret).' + hint());\nif (status === 400 || status === 422) fail('HTTP ' + status + ': the backend rejected the request, most likely a missing or invalid user_id.' + hint());\nif (status === 402) fail('HTTP 402: this Smady user does not have the subscription access required to use Google sending.' + hint());\nif (status === 404) fail('HTTP 404: the user was not found, or the user has not connected Google. Ask them to connect Google in Smady Profile -> Connect Google.' + hint());\nif (status === 409) fail('HTTP 409: Google authorization or required Gmail/Calendar scopes are missing. Ask the user to reconnect Google in Smady Profile and grant all permissions.' + hint());\nif (status === 502) fail('HTTP 502: Google failed while the backend was retrieving or refreshing the token. Try again shortly.' + hint());\nif (!(status >= 200 && status < 300)) fail('Unexpected HTTP ' + (status || 'no response') + ' from the Smady backend.' + hint());\n\nif (typeof b.access_token !== 'string' || b.access_token.length < 20) fail('The backend response did not contain a usable access_token.');\nif (b.token_type && String(b.token_type).toLowerCase() !== 'bearer') fail('Unexpected token_type returned by the backend.');\nif (b.expires_at) {\n  const exp = Date.parse(b.expires_at);\n  if (!isNaN(exp) && exp < Date.now() + 60000) fail('The access token is expired or expires within 60 seconds.');\n}\nconst scopes = Array.isArray(b.scope) ? b.scope.map(String) : String(b.scope || '').split(/[\\s,]+/).filter(Boolean);\nconst sendScopes = [\n  'https://www.googleapis.com/auth/gmail.send',\n  'https://www.googleapis.com/auth/gmail.compose',\n  'https://www.googleapis.com/auth/gmail.modify',\n  'https://mail.google.com/'\n];\nif (scopes.length && !scopes.some(s => sendScopes.includes(s))) {\n  fail('The connected Google account has not granted a Gmail sending scope. Ask the user to reconnect Google in Smady Profile.');\n}\nreturn [{ json: { token_ok: true, token_type: b.token_type || 'Bearer', expires_at: b.expires_at || null, scopes_granted: scopes.length } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2672,
+        160
+      ],
+      "id": "6b6d7514-d276-4820-b149-0b79f5b51df0",
+      "name": "Validate Token Response"
+    },
+    {
+      "parameters": {
+        "url": "https://gmail.googleapis.com/gmail/v1/users/me/profile",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $('Get Google Token').first().json.body.access_token }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 20000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2896,
+        160
+      ],
+      "id": "f438f6c0-3eef-4d2a-8489-792065a6f436",
+      "name": "Get Sender Profile",
+      "executeOnce": true,
+      "notes": "Optional lookup of the connected mailbox address. A 403 (profile scope not granted) is tolerated; a 401 stops the run."
+    },
+    {
+      "parameters": {
+        "jsCode": "// Profile is a convenience check; the backend-issued account email is the\n// fail-safe identity source because gmail.send alone may not authorize profile reads.\nconst tokenResult = $('Get Google Token').first().json;\nconst tokenBody = tokenResult.body && typeof tokenResult.body === 'object' ? tokenResult.body : tokenResult;\nconst profile = $('Get Sender Profile').first().json;\nconst profileEmail = profile.statusCode === 200 && profile.body && typeof profile.body.emailAddress === 'string'\n  ? profile.body.emailAddress.trim().toLowerCase() : '';\nconst tokenEmail = typeof tokenBody.google_email === 'string' ? tokenBody.google_email.trim().toLowerCase() : '';\nconst EMAIL_RE = /^[^\\s@<>\"',;]+@[^\\s@<>\"',;]+\\.[^\\s@<>\"',;]+$/;\nif (profileEmail && tokenEmail && profileEmail !== tokenEmail) {\n  throw new Error('[Gmail] Sender identity does not match the connected Smady account. No emails were sent.');\n}\nconst connectedEmail = profileEmail || tokenEmail;\nif (!EMAIL_RE.test(connectedEmail)) {\n  throw new Error('[Gmail] Connected sender identity could not be verified. No emails were sent.');\n}\n\nconst clean = value => String(value == null ? '' : value).replace(/[\\r\\n]+/g, ' ').trim();\nconst b64 = value => Buffer.from(value, 'utf8').toString('base64');\nconst b64url = value => b64(value).replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/, '');\nconst wrap76 = value => value.replace(/(.{76})/g, '$1\\r\\n');\nconst rows = $('Code in JavaScript5').all();\n\nreturn rows.map(row => {\n  const item = row.json;\n  const recipient = clean(item.Email).toLowerCase();\n  let skip_reason = '';\n  if (!EMAIL_RE.test(recipient)) skip_reason = 'invalid recipient email';\n  else if (recipient === connectedEmail) skip_reason = 'recipient is the connected sender account';\n  else if (!String(item.body || '').trim()) skip_reason = 'empty email body';\n\n  let raw = '';\n  if (!skip_reason) {\n    const subject = clean(item.subject) || 'Hello';\n    const html = String(item.body).split('__SMADY_SENDER_EMAIL__').join(connectedEmail);\n    const mime = [\n      'MIME-Version: 1.0',\n      'To: ' + recipient,\n      'Subject: =?UTF-8?B?' + b64(subject) + '?=',\n      'Content-Type: text/html; charset=\"UTF-8\"',\n      'Content-Transfer-Encoding: base64',\n      '',\n      wrap76(b64(html))\n    ].join('\\r\\n');\n    raw = b64url(mime);\n  }\n\n  return { json: {\n    send_ok: !skip_reason,\n    skip_reason,\n    raw,\n    lead_id: item.lead_id,\n    Email: item.Email,\n    campaign_id: item.campaign_id,\n    user_id: connectedEmail ? $('Run Context').first().json.user_id : null,\n    status: 'sent',\n    recipient_used: recipient,\n    recipient_source: 'lead'\n  } };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3104,
+        160
+      ],
+      "id": "92c28e57-f580-498f-8c96-db3e7e44299c",
+      "name": "Build Gmail Messages"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        3328,
+        160
+      ],
+      "id": "aed177e4-742d-4348-961c-2709d386cd21",
+      "name": "Send Loop"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "1e731331-ce65-4d98-b12b-897232c4d89f",
+              "leftValue": "={{ $json.send_ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        3552,
+        160
+      ],
+      "id": "a08272ac-39aa-4bf3-8cac-c6b60a4ffd51",
+      "name": "Sendable?"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $('Get Google Token').first().json.body.access_token }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ raw: $json.raw }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3792,
+        64
+      ],
+      "id": "aa39082a-7d5c-461d-bf57-3c6403adf8a3",
+      "name": "Send Gmail Message",
+      "retryOnFail": false,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        3792,
+        288
+      ],
+      "id": "c24a616b-f070-4e0c-8b05-61e3ec831396",
+      "name": "Skip - Invalid Recipient"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const src = $('Sendable?').item.json;\nconst e = ($json && $json.error) ? $json.error : $json;\nconst redact = s => String(s == null ? '' : s).replace(/Bearer\\s+[A-Za-z0-9._~+\\/-]+=*/gi, 'Bearer [redacted]').replace(/ya29\\.[A-Za-z0-9._-]+/g, '[redacted]').replace(/[\\r\\n]+/g, ' ').slice(0, 300);\nconst msg = redact(typeof e === 'string' ? e : (e.message || e.description || ''));\nlet code = parseInt(e.httpCode ?? e.statusCode ?? e.status ?? (e.cause && (e.cause.status || e.cause.statusCode)) ?? '', 10);\nif (!code) { const m = msg.match(/\\b(401|403|429|4\\d\\d|5\\d\\d)\\b/); code = m ? parseInt(m[1], 10) : 0; }\nconst text = (msg + ' ' + redact(e.description)).toLowerCase();\n// Only an explicit 429 is safe to retry: Gmail confirmed it did not accept the send.\n// Network and 5xx failures have unknown outcomes and must not be resent automatically.\nconst retryable = code === 429;\nconst status = retryable ? 'retryable_failure' : (code >= 400 && code < 500 ? 'failed' : 'unknown');\nreturn { campaign_id: src.campaign_id, user_id: src.user_id, lead_id: src.lead_id, recipient_email: src.recipient_used, status, error_code: String(code || 'unknown'), retryable, halt: code === 401 || code === 403, failure_reason: msg || 'Unknown Gmail send outcome' };"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4032,
+        208
+      ],
+      "id": "6fa96e1e-0a71-4471-ace3-3424be9527e2",
+      "name": "Classify Send Error"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        4272,
+        208
+      ],
+      "id": "3fedd78e-5c70-487d-8726-657e8bfff798",
+      "name": "Send Failed - Continue"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const src = $('Sendable?').item.json;\nconst required = {\n  campaign_id: src.campaign_id,\n  user_id: src.user_id,\n  lead_id: src.lead_id,\n  recipient: src.recipient_used,\n  gmail_message_id: $json.id,\n  gmail_thread_id: $json.threadId,\n};\nconst missing = Object.entries(required).filter(([, value]) => value == null || String(value).trim() === '').map(([key]) => key);\nif (missing.length) {\n  throw new Error('[Gmail] Sent message is missing required tracking fields: ' + missing.join(', ') + '.');\n}\nreturn {\n  campaign_id: src.campaign_id,\n  user_id: src.user_id,\n  lead_id: src.lead_id,\n  Email: src.recipient_used,\n  status: 'sent',\n  gmail_message_id: $json.id,\n  gmail_thread_id: $json.threadId,\n  gmail_labels: $json.labelIds || []\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4032,
+        -16
+      ],
+      "id": "45462589-1660-4d6f-921e-697663e8745e",
+      "name": "Record Sent"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://smady.onrender.com/api/outreach/send-claim",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-callback-secret",
+              "value": "={{ $env.SMADY_N8N_CALLBACK_SECRET }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ campaign_id: $json.campaign_id, user_id: $json.user_id, lead_id: $json.lead_id, recipient_email: $json.recipient_used }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3552,
+        64
+      ],
+      "id": "e251edc6-f7cd-466c-a5d7-d503463bf552",
+      "name": "Claim Campaign Email Send",
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "b6021f5c-5716-4400-ac86-ab21e39a2a2d",
+              "leftValue": "={{ $json.claimed }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        3712,
+        64
+      ],
+      "id": "11e562ae-639f-46f7-afcc-0b5b38b199fa",
+      "name": "Send Claim Granted?"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://smady.onrender.com/api/outreach/send-result",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-callback-secret",
+              "value": "={{ $env.SMADY_N8N_CALLBACK_SECRET }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ campaign_id: $(\"Sendable?\").item.json.campaign_id, user_id: $(\"Sendable?\").item.json.user_id, lead_id: $(\"Sendable?\").item.json.lead_id, recipient_email: $(\"Sendable?\").item.json.recipient_used, status: \"sent\", gmail_message_id: $(\"Record Sent\").item.json.gmail_message_id }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4256,
+        64
+      ],
+      "id": "a2ab0fb6-bb6b-468b-8e80-70805a2f4fc7",
+      "name": "Persist Gmail Send Result",
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://smady.onrender.com/api/outreach/send-result",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-callback-secret",
+              "value": "={{ $env.SMADY_N8N_CALLBACK_SECRET }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ campaign_id: $json.campaign_id, user_id: $json.user_id, lead_id: $json.lead_id, recipient_email: $json.recipient_email, status: $json.status, error_code: $json.error_code }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4032,
+        256
+      ],
+      "id": "17e37d5d-100d-4542-a300-87cfdef962e0",
+      "name": "Persist Gmail Send Failure",
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "730ac4ab-19f8-43b0-8627-a1ac6cb31ac1",
+              "leftValue": "={{ $json.retryable }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        3872,
+        256
+      ],
+      "id": "5b7a786c-f19e-44bd-9949-83f4187ca906",
+      "name": "Gmail 429 Retryable?"
+    },
+    {
+      "parameters": {
+        "amount": 60,
+        "unit": "seconds"
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        4192,
+        400
+      ],
+      "id": "b9436d07-ff68-4499-8a5f-545fcaa4e508",
+      "name": "Wait Before Gmail 429 Retry"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://smady.onrender.com/api/outreach/send-claim",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-callback-secret",
+              "value": "={{ $env.SMADY_N8N_CALLBACK_SECRET }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ campaign_id: $(\"Sendable?\").item.json.campaign_id, user_id: $(\"Sendable?\").item.json.user_id, lead_id: $(\"Sendable?\").item.json.lead_id, recipient_email: $(\"Sendable?\").item.json.recipient_used }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4352,
+        400
+      ],
+      "id": "5508c195-14f8-47ef-837c-edd5153c051e",
+      "name": "Reclaim Gmail Send After 429",
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "500096b4-a40e-44ce-98d8-de7ddd54c41c",
+              "leftValue": "={{ $json.claimed }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        4512,
+        400
+      ],
+      "id": "d2179211-9d11-480b-b9f0-ec9b7b6df3f6",
+      "name": "Gmail Retry Claim Granted?"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://smady.onrender.com/api/outreach/send-result",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-callback-secret",
+              "value": "={{ $env.SMADY_N8N_CALLBACK_SECRET }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ campaign_id: $json.campaign_id, user_id: $json.user_id, lead_id: $json.lead_id, recipient_email: $json.recipient_email, status: \"retryable_failure\", error_code: \"429\" }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4032,
+        400
+      ],
+      "id": "4e37e1ae-f547-4698-9141-7a903ba2a2c2",
+      "name": "Persist Gmail 429 Result",
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://smady.onrender.com/api/outreach/send-result",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-callback-secret",
+              "value": "={{ $env.SMADY_N8N_CALLBACK_SECRET }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ campaign_id: $json.campaign_id, user_id: $json.user_id, lead_id: $json.lead_id, recipient_email: $json.recipient_email, status: $json.status, error_code: $json.error_code }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4032,
+        560
+      ],
+      "id": "2f422cdb-bf7b-42d0-97b8-50c88d9588d8",
+      "name": "Persist Gmail Unknown Result",
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "eace3c73-2083-452a-8eb1-8a1d35416b3a",
+              "leftValue": "={{ $('Classify Send Error').item.json.halt }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        4192,
+        560
+      ],
+      "id": "8b175944-ca7b-4727-84d6-6d8204929730",
+      "name": "Gmail Authorization Failure?"
+    },
+    {
+      "parameters": {
+        "errorMessage": "={{ \"Gmail authorization failed. No further campaign messages will be sent. \" + $(\"Classify Send Error\").item.json.failure_reason }}"
+      },
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        4352,
+        704
+      ],
+      "id": "e8c90d9e-7735-4dfb-8dcd-bd8fa65c069b",
+      "name": "Stop Campaign on Gmail Authorization Error"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Run Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Items": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript4",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript5",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Append or update row in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook1": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build CRM Payload": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Run Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message a model2": {
+      "main": [
+        [
+          {
+            "node": "Message a model3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message a model3": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Message a model2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Message a model2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript2": {
+      "main": [
+        [
+          {
+            "node": "Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Bridge - Outreach Progress": {
+      "main": [
+        [
+          {
+            "node": "Build CRM Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript1": {
+      "main": [
+        [
+          {
+            "node": "Run Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript4": {
+      "main": [
+        [
+          {
+            "node": "Check Unsubscribed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript5": {
+      "main": [
+        [
+          {
+            "node": "Get Google Token",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Unsubscribe Webhook": {
+      "main": [
+        [
+          {
+            "node": "Verify Token",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify Token": {
+      "main": [
+        [
+          {
+            "node": "Valid Link?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid Link?": {
+      "main": [
+        [
+          {
+            "node": "Save Unsubscribe",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Invalid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Unsubscribe": {
+      "main": [
+        [
+          {
+            "node": "Respond Success",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Unsubscribed": {
+      "main": [
+        [
+          {
+            "node": "Not Unsubscribed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Not Unsubscribed?": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Skip - Unsubscribed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Context": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Google Token": {
+      "main": [
+        [
+          {
+            "node": "Validate Token Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Token Response": {
+      "main": [
+        [
+          {
+            "node": "Get Sender Profile",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Sender Profile": {
+      "main": [
+        [
+          {
+            "node": "Build Gmail Messages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Gmail Messages": {
+      "main": [
+        [
+          {
+            "node": "Send Loop",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Loop": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Sendable?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sendable?": {
+      "main": [
+        [
+          {
+            "node": "Claim Campaign Email Send",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Skip - Invalid Recipient",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Skip - Invalid Recipient": {
+      "main": [
+        [
+          {
+            "node": "Send Loop",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Gmail Message": {
+      "main": [
+        [
+          {
+            "node": "Record Sent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Classify Send Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify Send Error": {
+      "main": [
+        [
+          {
+            "node": "Gmail 429 Retryable?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Failed - Continue": {
+      "main": [
+        [
+          {
+            "node": "Send Loop",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Sent": {
+      "main": [
+        [
+          {
+            "node": "Persist Gmail Send Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim Campaign Email Send": {
+      "main": [
+        [
+          {
+            "node": "Send Claim Granted?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Claim Granted?": {
+      "main": [
+        [
+          {
+            "node": "Send Gmail Message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Loop",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Persist Gmail Send Result": {
+      "main": [
+        [
+          {
+            "node": "Send Loop",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail 429 Retryable?": {
+      "main": [
+        [
+          {
+            "node": "Persist Gmail 429 Result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Persist Gmail Unknown Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Persist Gmail Send Failure": {
+      "main": [
+        [
+          {
+            "node": "Wait Before Gmail 429 Retry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait Before Gmail 429 Retry": {
+      "main": [
+        [
+          {
+            "node": "Reclaim Gmail Send After 429",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reclaim Gmail Send After 429": {
+      "main": [
+        [
+          {
+            "node": "Gmail Retry Claim Granted?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail Retry Claim Granted?": {
+      "main": [
+        [
+          {
+            "node": "Send Gmail Message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Loop",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Persist Gmail 429 Result": {
+      "main": [
+        [
+          {
+            "node": "Wait Before Gmail 429 Retry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Persist Gmail Unknown Result": {
+      "main": [
+        [
+          {
+            "node": "Gmail Authorization Failure?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail Authorization Failure?": {
+      "main": [
+        [
+          {
+            "node": "Stop Campaign on Gmail Authorization Error",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Loop",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true,
+    "timeSavedMode": "fixed",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "versionId": "886874bf-16c3-4d8d-b996-66db7b756851",
+  "meta": {
+    "instanceId": "5505ae3ae5efbb9d8f9a82fdeda0abf3c231c29868e725b029760b471fbe6639"
+  },
+  "nodeGroups": [],
+  "id": "6ci0ROeuZDUgSBRE",
+  "tags": []
+}

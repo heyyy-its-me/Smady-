@@ -1,5 +1,5 @@
 import uuid
-from sqlalchemy import Table, Column, String, Integer, Text, DateTime, Date, ForeignKey, Boolean, Numeric, BigInteger, ARRAY
+from sqlalchemy import Table, Column, String, Integer, Text, DateTime, Date, ForeignKey, Boolean, Numeric, BigInteger, ARRAY, Index
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.sql import func
 from database import metadata, DB_SCHEMA
@@ -345,3 +345,22 @@ outreach_emails = Table(
     Column("created_at", DateTime(timezone=True), server_default=func.now()),
     schema=DB_SCHEMA,
 )
+
+# Durable per-campaign recipient gate. Historical protection also consults
+# outreach_emails before creating the first claim for a campaign/lead pair.
+outreach_send_claims = Table(
+    "outreach_send_claims", metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True, default=uuid.uuid4),
+    Column("campaign_id", UUID(as_uuid=True), ForeignKey(f"{DB_SCHEMA}.outreach_campaigns.id", ondelete="CASCADE"), nullable=False),
+    Column("user_id", UUID(as_uuid=True), ForeignKey("public.users.id", ondelete="CASCADE"), nullable=False),
+    Column("lead_id", Text, nullable=False),
+    Column("recipient_email", String, nullable=False),
+    Column("status", String, nullable=False, server_default="sending"),
+    Column("attempt_count", Integer, nullable=False, server_default="1"),
+    Column("gmail_message_id", Text, nullable=True),
+    Column("last_error_code", String, nullable=True),
+    Column("created_at", DateTime(timezone=True), server_default=func.now()),
+    Column("updated_at", DateTime(timezone=True), server_default=func.now(), onupdate=func.now()),
+    schema=DB_SCHEMA,
+)
+Index("uq_outreach_send_claim_campaign_lead", outreach_send_claims.c.campaign_id, outreach_send_claims.c.lead_id, unique=True)
