@@ -372,3 +372,15 @@ outreach_send_claims = Table(
     schema=DB_SCHEMA,
 )
 Index("uq_outreach_send_claim_campaign_lead", outreach_send_claims.c.campaign_id, outreach_send_claims.c.lead_id, unique=True)
+
+# Store only a normalized recipient hash. Suppressions are scoped to the
+# individual Smady account whose sender identity carried the unsubscribe link.
+outreach_suppressions = Table(
+    "outreach_suppressions", metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True, default=uuid.uuid4),
+    Column("user_id", UUID(as_uuid=True), ForeignKey("public.users.id", ondelete="CASCADE"), nullable=False),
+    Column("email_hash", String(64), nullable=False),
+    Column("created_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
+    schema=DB_SCHEMA,
+)
+Index("uq_outreach_suppression_user_email", outreach_suppressions.c.user_id, outreach_suppressions.c.email_hash, unique=True)

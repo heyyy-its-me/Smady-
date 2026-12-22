@@ -35,7 +35,7 @@ from auth import (  # noqa: E402
     validate_new_password,
 )
 import auth
-from routers import auth_router, meetings_router, outreach_router, proposals_router  # noqa: E402
+from routers import auth_router, leads_router, meetings_router, outreach_router, proposals_router  # noqa: E402
 import server  # noqa: E402
 
 
@@ -284,6 +284,15 @@ def test_user_meeting_update_query_is_scoped_to_authenticated_owner():
     assert error.value.status_code == 404
     assert "meetings.user_id" in str(db.statements[0]).lower()
     assert db.commits == 0
+
+
+def test_lead_run_counts_query_is_scoped_to_authenticated_owner():
+    request_id = "8ed58067-a49c-4abc-a4b5-982aeb21cc4e"
+    run = SimpleNamespace(request_id=request_id, status="success", filters={}, created_at=None)
+    lead_result = SimpleNamespace(request_id=request_id, leads=[], status="success")
+    db = FakeDatabase([FakeResult(rows=[run]), FakeResult(rows=[lead_result])])
+    asyncio.run(leads_router.list_runs(limit=20, offset=0, user={"id": "user-a"}, db=db))
+    assert "lead_results.user_id" in str(db.statements[1]).lower()
 
 
 def test_csrf_guard_rejects_untrusted_origin_and_adds_security_headers(monkeypatch):

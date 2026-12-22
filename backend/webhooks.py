@@ -51,7 +51,8 @@ async def trigger_webhook(kind: str, payload: dict) -> bool:
                 if kind == "manual_meetings":
                     logger.error("n8n webhook '%s' returned HTTP %s", kind, resp.status_code)
                 else:
-                    logger.error(f"n8n webhook '{kind}' returned {resp.status_code}: {resp.text[:200]}")
+                    # Response bodies can echo lead and campaign payloads; retain status only.
+                    logger.error("n8n webhook '%s' returned HTTP %s", kind, resp.status_code)
                 return False
             logger.info(f"n8n webhook '{kind}' → {resp.status_code}")
         return True

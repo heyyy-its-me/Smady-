@@ -20,7 +20,7 @@ export default function TermsOfService() {
       <section>
         <h2>3. Google and other connected services</h2>
         <p>If you authorize Google during Login/Signup or later in Profile, you authorize Smady to use the full Gmail and Calendar scopes shown in Google's consent screen to read and send email and read, create, and modify calendar events for the features you invoke. Google also grants the technical ability to permanently delete Gmail messages and calendars and share calendars; Smady workflows do not use those capabilities. Calendar actions may include attendees and Google Meet conference data. You can disconnect Google from Profile or revoke access in your Google Account. Google services remain subject to Google's terms and availability.</p>
-        <p>Some actions are carried out by configured automation providers, including n8n. You instruct Smady to transmit the minimum information necessary to the selected service to complete your requested workflow. Workflow execution can fail, be delayed, or be retried; review status in Smady and avoid duplicate sends/events if a workflow reports an uncertain outcome.</p>
+        <p>Some actions are carried out by configured automation providers, including n8n. You instruct Smady to transmit the lead, campaign, or event information and temporary integration credentials needed to the selected service to complete your requested workflow. Workflow execution can fail or be delayed; review status in Smady when an outcome is uncertain.</p>
       </section>
 
       <section>
@@ -41,7 +41,7 @@ export default function TermsOfService() {
 
       <section>
         <h2>7. Suspension and termination</h2>
-        <p>You may stop using Smady and request account deletion through the privacy contact. The operator may suspend or terminate access for security, legal compliance, abuse, nonpayment if applicable, or material breach of these Terms. On termination, access to the account may stop; data handling is described in the Privacy Policy.</p>
+        <p>You may stop using Smady and request account deletion through the configured privacy contact. Account deletion is not currently self-service and must be processed by the operator. The operator may suspend or terminate access for security, legal compliance, abuse, nonpayment if applicable, or material breach of these Terms. On termination, access to the account may stop; data handling is described in the Privacy Policy.</p>
       </section>
 
       <section>

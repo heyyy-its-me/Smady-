@@ -331,7 +331,7 @@ async def update_meeting_status(
     if not row:
         raise HTTPException(status_code=404, detail="Meeting not found")
     
-    logger.info("Meeting status updated to %s for %s", body.status, body.lead_email)
+    logger.info("Meeting status updated to %s", body.status)
     return serialize(row)
 
 

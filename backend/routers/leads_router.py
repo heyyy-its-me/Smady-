@@ -242,7 +242,10 @@ async def list_runs(
     if not runs:
         return []
     request_ids = [str(r.request_id) for r in runs]
-    counts_result = await db.execute(select(lead_results).where(lead_results.c.request_id.in_(request_ids)))
+    counts_result = await db.execute(select(lead_results).where(
+        lead_results.c.request_id.in_(request_ids),
+        lead_results.c.user_id == str(user["id"]),
+    ))
     counts = {}
     for r in counts_result.fetchall():
         # CHANGED: Calculate total count from actual leads array, not stored total_count
