@@ -40,9 +40,9 @@ export default function ResetPassword() {
   };
 
   return (
-    <main className="reset-password-root relative flex min-h-screen items-center justify-center overflow-hidden bg-[#080808] px-6 text-white">
+    <main className="reset-password-root relative flex min-h-screen items-center justify-center overflow-hidden bg-[hsl(var(--background))] px-6 text-ink">
       <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(circle_at_50%_25%,rgba(249,115,22,0.09),transparent_38%)]" />
-      <section className="relative z-10 w-full max-w-md rounded-2xl border border-white/10 bg-[#0f0f10] p-8 shadow-2xl" data-testid="reset-password-card">
+      <section className="relative z-10 w-full max-w-md rounded-2xl border border-ink/10 bg-[hsl(var(--card))] p-8 shadow-2xl" data-testid="reset-password-card">
         <Link to="/" aria-label="Smady home" className="mb-8 inline-flex"><Logo /></Link>
         {updated ? (
           <div className="text-center" data-testid="reset-password-success">
@@ -50,21 +50,21 @@ export default function ResetPassword() {
               <LockKeyhole className="h-6 w-6" />
             </div>
             <h1 className="text-2xl font-extrabold">Password updated</h1>
-            <p className="mt-2 text-sm text-white/55">Your password has been reset. You can now sign in.</p>
+            <p className="mt-2 text-sm text-body">Your password has been reset. You can now sign in.</p>
             <Link to="/login" className="mt-6 inline-flex h-11 w-full items-center justify-center rounded-xl bg-orange-600 text-sm font-semibold hover:bg-orange-500">Go to login</Link>
           </div>
         ) : !token ? (
           <div data-testid="reset-password-missing-token">
             <h1 className="text-2xl font-extrabold">Invalid reset link</h1>
-            <p className="mt-2 text-sm text-white/55">This link is missing its token. Request a fresh password-reset email.</p>
+            <p className="mt-2 text-sm text-body">This link is missing its token. Request a fresh password-reset email.</p>
             <Link to="/forgot-password" className="mt-6 inline-flex h-11 w-full items-center justify-center rounded-xl bg-orange-600 text-sm font-semibold hover:bg-orange-500">Request a new link</Link>
           </div>
         ) : (
           <>
             <h1 className="text-2xl font-extrabold">Choose a new password</h1>
-            <p className="mt-2 text-sm text-white/55">Use a passphrase between 15 and 128 characters.</p>
+            <p className="mt-2 text-sm text-body">Use a passphrase between 15 and 128 characters.</p>
             <form onSubmit={submit} className="mt-6 space-y-4" data-testid="reset-password-form">
-              <label className="block text-xs font-semibold uppercase tracking-wider text-white/60">
+              <label className="block text-xs font-semibold uppercase tracking-wider text-body">
                 New password
                 <input
                   autoComplete="new-password"
@@ -74,11 +74,11 @@ export default function ResetPassword() {
                   required
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
-                  className="mt-2 h-11 w-full rounded-xl border border-white/10 bg-white/[0.04] px-4 text-sm normal-case text-white outline-none focus:border-orange-500/60"
+                  className="mt-2 h-11 w-full rounded-xl border border-ink/10 bg-ink/[0.04] px-4 text-sm normal-case text-ink outline-none focus:border-orange-500/60"
                   data-testid="reset-password-new-password"
                 />
               </label>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-white/60">
+              <label className="block text-xs font-semibold uppercase tracking-wider text-body">
                 Confirm new password
                 <input
                   autoComplete="new-password"
@@ -88,7 +88,7 @@ export default function ResetPassword() {
                   required
                   value={confirmation}
                   onChange={(event) => setConfirmation(event.target.value)}
-                  className="mt-2 h-11 w-full rounded-xl border border-white/10 bg-white/[0.04] px-4 text-sm normal-case text-white outline-none focus:border-orange-500/60"
+                  className="mt-2 h-11 w-full rounded-xl border border-ink/10 bg-ink/[0.04] px-4 text-sm normal-case text-ink outline-none focus:border-orange-500/60"
                   data-testid="reset-password-confirm-password"
                 />
               </label>
@@ -98,7 +98,7 @@ export default function ResetPassword() {
             </form>
           </>
         )}
-        <Link to="/login" className="mt-6 inline-flex items-center gap-2 text-sm text-white/45 hover:text-white/80">
+        <Link to="/login" className="mt-6 inline-flex items-center gap-2 text-sm text-body hover:text-body">
           <ArrowLeft className="h-4 w-4" /> Back to login
         </Link>
       </section>

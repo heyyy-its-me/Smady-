@@ -60,7 +60,7 @@ export default function Login() {
     <AuthLayout mode="login">
       {/* Heading */}
       <h1 className="text-[32px] font-[800] tracking-tight text-white">Welcome back.</h1>
-      <p className="mt-1.5 text-[14px]" style={{ color: "rgba(255,255,255,0.4)" }}>
+      <p className="mt-1.5 text-[14px]" style={{ color: "hsl(var(--body))" }}>
         Log in to keep your pipeline moving.
       </p>
 
@@ -99,7 +99,7 @@ export default function Login() {
               type="button"
               onClick={() => setShowPassword(s => !s)}
               className="absolute right-3 top-1/2 -translate-y-1/2"
-              style={{ color: "rgba(255,255,255,0.3)" }}
+              style={{ color: "hsl(var(--body))" }}
               data-testid="login-toggle-password-visibility"
             >
               {showPassword ? <EyeOff className="h-4 w-4" strokeWidth={1.5} /> : <Eye className="h-4 w-4" strokeWidth={1.5} />}
@@ -109,7 +109,7 @@ export default function Login() {
         </div>
 
         <div className="flex items-center justify-between">
-          <label className="flex items-center gap-2 text-[13px]" style={{ color: "rgba(255,255,255,0.4)" }}>
+          <label className="flex items-center gap-2 text-[13px]" style={{ color: "hsl(var(--body))" }}>
             <input type="checkbox" className="rounded" style={{ accentColor: "#f97316" }} data-testid="login-remember-me-checkbox" />
             Remember me
           </label>
@@ -128,10 +128,10 @@ export default function Login() {
         </button>
       </form>
 
-      <div className="my-6 flex items-center gap-3 text-[12px]" style={{ color: "rgba(255,255,255,0.2)" }}>
-        <div className="h-px flex-1" style={{ background: "rgba(255,255,255,0.06)" }} />
+      <div className="my-6 flex items-center gap-3 text-[12px]" style={{ color: "hsl(var(--body))" }}>
+        <div className="h-px flex-1" style={{ background: "hsl(var(--foreground) / 0.06)" }} />
         or continue with
-        <div className="h-px flex-1" style={{ background: "rgba(255,255,255,0.06)" }} />
+        <div className="h-px flex-1" style={{ background: "hsl(var(--foreground) / 0.06)" }} />
       </div>
       <div className="grid grid-cols-2 gap-3">
         {["Google","Microsoft"].map(p => (
@@ -139,12 +139,12 @@ export default function Login() {
             if (p !== "Google" || !googleDisclosureAccepted) return;
             const params = new URLSearchParams({ intent: "login", return_to: "/login", frontend_origin: window.location.origin });
             window.location.assign(`/api/auth/google/start?${params.toString()}`);
-          }} className="h-10 rounded-xl text-[13px] font-medium disabled:cursor-not-allowed disabled:opacity-50" style={{ background: "rgba(255,255,255,0.05)", color: "rgba(255,255,255,0.6)", border: "1px solid rgba(255,255,255,0.08)" }} data-testid={`login-${p.toLowerCase()}-button`}>
+          }} className="h-10 rounded-xl text-[13px] font-medium disabled:cursor-not-allowed disabled:opacity-50" style={{ background: "hsl(var(--foreground) / 0.05)", color: "hsl(var(--body))", border: "1px solid hsl(var(--foreground) / 0.08)" }} data-testid={`login-${p.toLowerCase()}-button`}>
             {p}
           </button>
         ))}
       </div>
-      <div className="mt-3 rounded-xl border border-orange-500/20 bg-orange-500/5 p-3 text-xs leading-relaxed" style={{ color: "rgba(255,255,255,0.68)" }}>
+      <div className="mt-3 rounded-xl border border-orange-500/20 bg-orange-500/5 p-3 text-xs leading-relaxed" style={{ color: "hsl(var(--body))" }}>
         <p>Choosing Google asks Google to share your profile and grant Smady full Gmail and Calendar access. This permits reading and sending Gmail and viewing, creating, and changing calendars; Google also permits permanent deletion of mail/calendars and calendar sharing. Smady workflows do not use deletion or calendar sharing. Tokens are encrypted, and short-lived access tokens go to n8n only for actions you request. Use email and password if you do not want these Google permissions; you can connect Google later from Profile.</p>
         <label className="mt-2 flex cursor-pointer items-start gap-2">
           <input type="checkbox" checked={googleDisclosureAccepted} onChange={event => setGoogleDisclosureAccepted(event.target.checked)} className="mt-0.5 accent-orange-500" data-testid="login-google-disclosure-checkbox" />
@@ -153,7 +153,7 @@ export default function Login() {
         <p className="mt-1.5 text-center"><Link to="/privacy" className="underline">Privacy Policy</Link> · <Link to="/terms" className="underline">Terms of Service</Link></p>
       </div>
 
-      <p className="mt-7 text-center text-[13px]" style={{ color: "rgba(255,255,255,0.35)" }}>
+      <p className="mt-7 text-center text-[13px]" style={{ color: "hsl(var(--body))" }}>
         New to Smady?{" "}
         <Link to="/signup" className="auth-link font-semibold" data-testid="login-signup-link">
           Create an account

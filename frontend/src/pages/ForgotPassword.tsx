@@ -15,7 +15,7 @@ type FormData = z.infer<typeof schema>;
 const CSS = `
   .fp-root {
     font-family: 'Inter', sans-serif;
-    background: #080808;
+    background: hsl(var(--background));
     color: #fff;
     -webkit-font-smoothing: antialiased;
   }
@@ -25,14 +25,14 @@ const CSS = `
     inset: 0;
     pointer-events: none;
     background-image:
-      linear-gradient(rgba(255,255,255,0.025) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(255,255,255,0.025) 1px, transparent 1px);
+      linear-gradient(hsl(var(--foreground) / 0.025) 1px, transparent 1px),
+      linear-gradient(90deg, hsl(var(--foreground) / 0.025) 1px, transparent 1px);
     background-size: 64px 64px;
     z-index: 0;
   }
   .fp-input {
-    background: rgba(255,255,255,0.04) !important;
-    border: 1px solid rgba(255,255,255,0.08) !important;
+    background: hsl(var(--foreground) / 0.04) !important;
+    border: 1px solid hsl(var(--foreground) / 0.08) !important;
     color: #fff !important;
     border-radius: 10px !important;
     transition: border-color 0.2s ease, box-shadow 0.2s ease !important;
@@ -42,7 +42,7 @@ const CSS = `
     box-shadow: 0 0 0 3px rgba(249,115,22,0.1) !important;
     outline: none !important;
   }
-  .fp-input::placeholder { color: rgba(255,255,255,0.2) !important; }
+  .fp-input::placeholder { color: hsl(var(--foreground) / 0.2) !important; }
   .fp-btn {
     background: linear-gradient(135deg, #f97316 0%, #ea580c 100%) !important;
     color: #fff !important;
@@ -114,7 +114,7 @@ export default function ForgotPassword() {
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.45 }}
         className="relative z-10 w-full max-w-[440px] overflow-hidden rounded-2xl"
-        style={{ background: "#0f0f10", border: "1px solid rgba(255,255,255,0.07)" }}
+        style={{ background: "hsl(var(--card))", border: "1px solid hsl(var(--foreground) / 0.07)" }}
         data-testid="forgot-password-card"
       >
         {/* Top orange line */}
@@ -141,18 +141,18 @@ export default function ForgotPassword() {
                   <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#22c55e" strokeWidth="2.5"><path d="M20 6L9 17l-5-5"/></svg>
                 </div>
               </div>
-              <h1 className="text-[26px] font-[800] tracking-tight text-white text-center">Request received.</h1>
-              <p className="mt-2 text-[14px] text-center leading-relaxed" style={{ color: "rgba(255,255,255,0.4)" }}>
+              <h1 className="text-[26px] font-[800] tracking-tight text-ink text-center">Request received.</h1>
+              <p className="mt-2 text-[14px] text-center leading-relaxed" style={{ color: "hsl(var(--body))" }}>
                 If an account matches that address and reset-email delivery is configured, we&apos;ll send a one-time link. Check your inbox and spam folder.
               </p>
-              <div className="mt-6 flex items-center justify-center gap-2 text-[13px]" style={{ color: "rgba(255,255,255,0.35)" }}>
+              <div className="mt-6 flex items-center justify-center gap-2 text-[13px]" style={{ color: "hsl(var(--body))" }}>
                 <p>Didn&apos;t get it? Check spam or</p>
                 <button onClick={() => setSent(false)} className="font-semibold" style={{ color: "#f97316" }}>try again</button>
               </div>
               <Link
                 to="/login"
                 className="mt-5 flex items-center justify-center gap-2 text-[13px] font-medium"
-                style={{ color: "rgba(255,255,255,0.4)" }}
+                style={{ color: "hsl(var(--body))" }}
                 data-testid="forgot-password-back-to-login-link"
               >
                 <ArrowLeft className="h-4 w-4" strokeWidth={1.5} />
@@ -177,8 +177,8 @@ export default function ForgotPassword() {
                 </div>
               </div>
 
-              <h1 className="text-[26px] font-[800] tracking-tight text-white">Lost your key?</h1>
-              <p className="mt-1.5 text-[14px]" style={{ color: "rgba(255,255,255,0.4)" }}>
+              <h1 className="text-[26px] font-[800] tracking-tight text-ink">Lost your key?</h1>
+              <p className="mt-1.5 text-[14px]" style={{ color: "hsl(var(--body))" }}>
                 No worries — we&apos;ll send you a secure reset link right away.
               </p>
 
@@ -192,7 +192,7 @@ export default function ForgotPassword() {
 
               <form onSubmit={handleSubmit(onSubmit)} className="mt-6 space-y-4" data-testid="forgot-password-form">
                 <div>
-                  <label className="auth-label mb-1.5 block" style={{ color: "rgba(255,255,255,0.4)", fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em" }}>Email</label>
+                  <label className="auth-label mb-1.5 block" style={{ color: "hsl(var(--body))", fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em" }}>Email</label>
                   <input
                     type="email"
                     placeholder="you@company.com"
@@ -214,7 +214,7 @@ export default function ForgotPassword() {
               <Link
                 to="/login"
                 className="mt-5 flex items-center justify-center gap-2 text-[13px] font-medium"
-                style={{ color: "rgba(255,255,255,0.35)" }}
+                style={{ color: "hsl(var(--body))" }}
                 data-testid="forgot-password-back-to-login-link"
               >
                 <ArrowLeft className="h-4 w-4" strokeWidth={1.5} />
