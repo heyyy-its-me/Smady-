@@ -1,7 +1,7 @@
 import os
 import ssl
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
-from sqlalchemy import MetaData, text
+from sqlalchemy import MetaData, URL, text
 
 DB_HOST = os.environ['DB_HOST']
 DB_PORT = os.environ['DB_PORT']
@@ -14,7 +14,14 @@ DB_SSLMODE = os.environ.get('DB_SSLMODE', 'verify-full' if APP_ENV in {"producti
 if APP_ENV in {"production", "prod"} and DB_SSLMODE != "verify-full":
     raise RuntimeError("DB_SSLMODE must be verify-full in production")
 
-DATABASE_URL = f"postgresql+asyncpg://{DB_USER}:{DB_PASSWORD}@{DB_HOST}:{DB_PORT}/{DB_NAME}"
+DATABASE_URL = URL.create(
+    "postgresql+asyncpg",
+    username=DB_USER,
+    password=DB_PASSWORD,
+    host=DB_HOST,
+    port=int(DB_PORT),
+    database=DB_NAME,
+)
 
 connect_args = {"server_settings": {"search_path": f"public,{DB_SCHEMA}"}}
 if DB_SSLMODE == "verify-full":

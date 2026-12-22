@@ -1,12 +1,10 @@
-import type { Meeting } from "@/types";
-
 const iso = (offsetDays: number) => {
   const d = new Date();
   d.setDate(d.getDate() + offsetDays);
   return d.toISOString().slice(0, 10);
 };
 
-export const meetingsMock: Meeting[] = [
+export const meetingsMock = [
   { id: "meet-1", lead_name: "Ava Thompson", company: "Northwind Analytics", date: iso(1), time: "10:00 AM", status: "Confirmed", link: "https://meet.smady.ai/ava-thompson" },
   { id: "meet-2", lead_name: "Daniel Osei", company: "Ferro Systems", date: iso(2), time: "2:30 PM", status: "Auto-Booked", link: "https://meet.smady.ai/daniel-osei" },
   { id: "meet-3", lead_name: "Isabella Rossi", company: "Harborlight SaaS", date: iso(3), time: "11:00 AM", status: "Confirmed", link: "https://meet.smady.ai/isabella-rossi" },

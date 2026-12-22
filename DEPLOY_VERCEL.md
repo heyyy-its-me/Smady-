@@ -14,7 +14,8 @@ own GitHub account. Everything below starts from that GitHub repo.
 1. Create a new **Web Service** on Render, connect your GitHub repo, root directory `backend/`.
 2. Build command: `pip install -r requirements.txt`
 3. Start command: `uvicorn server:app --host 0.0.0.0 --port $PORT`
-4. Add these Environment Variables directly in the backend host. Do not copy values from a committed or local `.env`; use newly rotated credentials and your approved secret store:
+4. Set Render's health check path to `/health/ready`. It checks PostgreSQL with `SELECT 1`; `/health/live` is only a process liveness check. Startup also waits for required security settings and the existing schema initialization, and fails if initialization cannot complete.
+5. Add these Environment Variables directly in the backend host. Do not copy values from a committed or local `.env`; use newly rotated credentials and your approved secret store:
 
    | Variable | Value / where it comes from |
    |---|---|
@@ -47,8 +48,8 @@ own GitHub account. Everything below starts from that GitHub repo.
    | `CORS_ORIGINS` | Exact Vercel/custom frontend origins, comma-separated; never use `*`. |
    | `JWT_SECRET` | Generate a new independent random secret of at least 64 characters. Rotating this logs out existing sessions. |
 
-5. Deploy. Note the backend origin assigned by your hosting provider — you need it next.
-6. Sanity check: `curl https://YOUR-BACKEND-URL/api/auth/me` should return `401` (not a connection error) once it's live.
+6. Deploy. Note the backend origin assigned by your hosting provider — you need it next.
+7. Sanity check: `GET https://YOUR-BACKEND-URL/health/ready` should return `200` and `{"status":"ready"}`. A `503` means the backend cannot reach the configured database. `GET /api/auth/me` should return `401` when no session is supplied.
 
 ## 2. Frontend → Vercel
 
@@ -65,7 +66,13 @@ own GitHub account. Everything below starts from that GitHub repo.
 4. Deploy. Record the frontend origin assigned by Vercel.
 5. Go back to the backend host and update `CORS_ORIGINS` and `PUBLIC_BACKEND_URL` with the deployed origins, then redeploy the backend.
 
-`frontend/vercel.json` rewrites `/api/*` directly to the Render backend, before its SPA fallback. If you change the backend hostname, update that rewrite destination and redeploy. The browser continues to call the same frontend origin so auth cookies remain first-party. The Google OAuth callback must use the frontend origin so the browser's one-time OAuth state cookie is sent. Configure the Google Cloud OAuth consent screen and callback as described in [`GOOGLE_N8N_SETUP.md`](GOOGLE_N8N_SETUP.md).
+`frontend/api/[...path].ts` is the single Vercel API proxy. The `/api/*` function forwards requests to the Render origin from `BACKEND_API_URL`, keeps the browser on the frontend origin for first-party auth cookies, and returns generic `502`/`503` responses when the backend is unavailable or unconfigured. `frontend/vercel.json` is only the SPA fallback; it does not point at a fixed Render service. Set `BACKEND_API_URL` to the Render origin with no trailing slash or `/api` suffix. The proxy preserves request paths, query strings, methods, and backend cookies. The Google OAuth callback must use the frontend origin so the browser's one-time OAuth state cookie is sent. Configure the Google Cloud OAuth consent screen and callback as described in [`GOOGLE_N8N_SETUP.md`](GOOGLE_N8N_SETUP.md).
+
+The Vercel API function requires Node.js 20.18 or newer. Keep the repo's Node runtime setting in sync with the function's use of the built-in `fetch` and multi-cookie response support.
+
+## Rollback readiness
+
+Build and deploy the frontend and backend as separate releases. Check the Render `/health/ready` response and a same-origin Vercel `/api/` request before shifting customer traffic. Vercel retains prior deployments for instant alias rollback; Render supports redeploying a previous successful deploy. Current database initialization is additive (`CREATE TABLE IF NOT EXISTS` / `ADD COLUMN IF NOT EXISTS`); do not drop tables or columns during rollback. Confirm the old backend can run with any new additive schema before reverting an application release.
 
 ## 3. Update your n8n workflows
 

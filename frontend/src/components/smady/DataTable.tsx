@@ -5,13 +5,13 @@ import { cn } from "@/lib/utils";
 
 export interface Column<T> {
   key: string;
-  label: string;
+  label: React.ReactNode;
   render: (row: T) => React.ReactNode;
   sortable?: boolean;
   className?: string;
 }
 
-export function DataTable<T extends { id: string }>({ columns, rows, testId }: { columns: Column<T>[]; rows: T[]; testId?: string }) {
+export function DataTable<T extends { id?: string; hid?: string }>({ columns, rows, testId }: { columns: Column<T>[]; rows: T[]; testId?: string }) {
   return (
     <div className="overflow-x-auto" data-testid={testId}>
       <table className="w-full min-w-[720px] text-left">
@@ -31,7 +31,7 @@ export function DataTable<T extends { id: string }>({ columns, rows, testId }: {
           <AnimatePresence initial={false}>
             {rows.map((row, i) => (
               <motion.tr
-                key={row.id}
+                key={row.id ?? row.hid ?? `row-${i}`}
                 initial={{ opacity: 0, x: -16 }}
                 animate={{ opacity: 1, x: 0 }}
                 transition={{ duration: 0.3, delay: Math.min(i, 8) * 0.04 }}

@@ -64,7 +64,7 @@ export default function Reports() {
   // Empty analytics are shown as empty when the account API has no data.
   const realByCountry = (analytics?.leads_by_country as Array<{name: string; value: number}>) ?? [];
   const realByIndustry = (analytics?.leads_by_target_industry || analytics?.leads_by_industry || []) as Array<{name: string; value: number}>;
-  const realMeetingConv = (analytics?.meeting_conversion as {percent: number; trend: number; thisWeek: number; lastWeek: number; totalPerWeek: number}) ?? { percent: 0, trend: 0, thisWeek: 0, lastWeek: 0, totalPerWeek: 0 };
+  const realMeetingConv = (analytics?.meeting_conversion as {percent: number; trend: "up" | "down"; thisWeek: number[]; lastWeek: number[]; totalPerWeek: number}) ?? { percent: 0, trend: "down", thisWeek: [], lastWeek: [], totalPerWeek: 0 };
   const realCampaigns = (analytics?.campaign_performance as Array<{name: string; emails: number}>) ?? [];
   
   // Proposals lifecycle is only available from account analytics.
@@ -413,7 +413,7 @@ export default function Reports() {
               <div className="bg-white/60 rounded-xl -mx-6 -mb-6 mx-6 mb-6">
                 <MultiLineChartCard 
                   title="" 
-                  data={(analytics?.emailsOverTime as Array<{date: string; emails: number}>) ?? []}
+                  data={((analytics?.emailsOverTime as Array<{date: string; emails: number}>) ?? []).map((item) => ({ label: item.date, emails: item.emails }))}
                   testId="reports-outreach-chart"
                   chartHeight={180}
                   className="!bg-transparent !shadow-none !p-0"
@@ -566,14 +566,17 @@ function ProposalDetailView({ content }: { content: Record<string, unknown> | nu
   const proposal = (content.proposal_json && typeof content.proposal_json === "object"
     ? content.proposal_json
     : content) as Record<string, unknown>;
-  const fields: [string, unknown][] = [
+  const fields: Array<[string, unknown]> = [
     ["Lead", content.lead_name ?? proposal.lead_name],
     ["Email", content.lead_email ?? proposal.lead_email],
     ["Package", content.package_selected ?? proposal.package_selected],
     ["Quoted Price", content.quoted_price ?? proposal.quoted_price],
     ["Valid Until", content.valid_until ?? proposal.valid_until],
     ["Status", content.final_status],
-  ].filter(([, value]) => value !== undefined && value !== null && value !== "");
+  ].filter((entry): entry is [string, unknown] => {
+    const value = entry[1];
+    return value !== undefined && value !== null && value !== "";
+  });
   const body = content.body_html ?? proposal.body_html ?? proposal.body ?? proposal.proposal_body;
 
   return (
@@ -599,7 +602,7 @@ function ProposalDetailView({ content }: { content: Record<string, unknown> | nu
 
 function CompanyProfileDetailView({ content }: { content: Record<string, unknown> | null }) {
   if (!content) return null;
-  const fields: [string, unknown][] = [
+  const fields: Array<[string, unknown]> = [
     ["Company", content.company_name],
     ["Product", content.product_name],
     ["Positioning", content.positioning],

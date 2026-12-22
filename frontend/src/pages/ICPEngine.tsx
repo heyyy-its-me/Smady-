@@ -36,7 +36,7 @@ export default function ICPEngine() {
   const [selectedIcpId, setSelectedIcpId] = useState<string | null>(null);
   const [selectedIcpData, setSelectedIcpData] = useState<Record<string, unknown> | null>(null);
   const selectedIcpResult = selectedIcpData
-    ? { ...selectedIcpData, ...normalizeSavedIndustries(selectedIcpData as ICPResult) }
+    ? { ...selectedIcpData, ...normalizeSavedIndustries(selectedIcpData as unknown as ICPResult) }
     : null;
   const [form, setForm] = useState({ productName: "", productDescription: "", companyName: "", companyDetails: "" });
   const [selectedCountries, setSelectedCountries] = useState<string[]>(["United States"]);

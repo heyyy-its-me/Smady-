@@ -1,6 +1,4 @@
-import type { Proposal } from "@/types";
-
-export const proposalsMock: Proposal[] = [
+export const proposalsMock = [
   { id: "prop-1", lead_name: "Daniel Osei", generatedDate: "2026-07-09", status: "Needs Review", content: "Hi Daniel, based on Ferro Systems' current outbound gaps, we propose a 3-month Smady rollout covering ICP refinement, automated sourcing of 500 verified leads/month, and meeting scheduling automation. Expected impact: 2.3x more booked demos." },
   { id: "prop-2", lead_name: "Isabella Rossi", generatedDate: "2026-07-08", status: "Approved", content: "Hi Isabella, we've drafted a growth package for Harborlight SaaS focused on scaling qualified pipeline via automated sequencing and AI-assisted meeting booking, with a dedicated success check-in every two weeks." },
   { id: "prop-3", lead_name: "Grace Kim", generatedDate: "2026-07-07", status: "Sent", content: "Hi Grace, attached is our proposal for Anchor Biotech covering ICP-matched sourcing across US and EU markets, bulk outreach automation, and proposal generation for closed-won accounts." },

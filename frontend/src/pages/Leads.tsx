@@ -263,7 +263,8 @@ export default function Leads() {
         <input
           type="checkbox"
           checked={selected.length > 0 && selected.length === leads.length && leads.length > 0}
-          indeterminate={selected.length > 0 && selected.length < leads.length}
+          aria-checked={selected.length > 0 && selected.length < leads.length ? "mixed" : selected.length === leads.length && leads.length > 0}
+          ref={(input) => { if (input) input.indeterminate = selected.length > 0 && selected.length < leads.length; }}
           onChange={toggleSelectAll}
           data-testid="lead-checkbox-select-all"
           className="h-4 w-4 rounded border-border text-primary-500 cursor-pointer"
