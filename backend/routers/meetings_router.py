@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Header
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 from typing import Optional
 from sqlalchemy import select, insert, update, func
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -31,11 +31,16 @@ def parse_dt(value: str) -> datetime:
 router = APIRouter(prefix="/api/meetings", tags=["meetings"])
 
 
-async def _has_conflict(db: AsyncSession, user_id, start_dt: datetime) -> bool:
-    """Meetings are assumed to occupy a fixed 30-min slot (no duration field on the table yet)."""
-    end_dt = start_dt + MEETING_DURATION
+async def _has_conflict(
+    db: AsyncSession, user_id, start_dt: datetime, duration_minutes: int = 30,
+) -> bool:
+    """Use the requested length and retain the existing 30-minute stored-slot assumption."""
+    end_dt = start_dt + timedelta(minutes=duration_minutes)
     result = await db.execute(
-        select(meetings.c.meeting_date).where(meetings.c.user_id == user_id, meetings.c.status != "Cancelled")
+        select(meetings.c.meeting_date).where(
+            meetings.c.user_id == user_id,
+            meetings.c.status.notin_(("Cancelled", "Failed")),
+        )
     )
     for row in result.fetchall():
         existing_end = row.meeting_date + MEETING_DURATION
@@ -49,7 +54,7 @@ class ScheduleMeetingRequest(BaseModel):
     lead_email: str
     meeting_date: str          # ISO date "YYYY-MM-DD"
     meeting_time: Optional[str] = None   # 24hr "HH:mm" (IST), optional for backward compat
-    duration: Optional[int] = 30         # minutes
+    duration: Optional[int] = Field(default=30, gt=0)  # minutes; non-positive values cannot form a Calendar event
     title: Optional[str] = "Discovery Call"
     meeting_link: Optional[str] = None
     notes: Optional[str] = None
@@ -148,7 +153,7 @@ async def schedule_meeting(body: ScheduleMeetingRequest, user: dict = Depends(ge
         return serialize(row)
 
     if not row:
-        if await _has_conflict(db, user["id"], meeting_dt):
+        if await _has_conflict(db, user["id"], meeting_dt, body.duration or 30):
             raise HTTPException(status_code=409, detail="This time slot is already booked. Please choose a different time.")
         result = await db.execute(
             pg_insert(meetings).values(

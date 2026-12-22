@@ -492,10 +492,12 @@ async def n8n_google_token(
 ):
     verify_callback_secret(x_callback_secret)
     account_owner = (await db.execute(
-        select(users.c.customer_id).where(users.c.id == body.user_id)
+        select(users.c.id).where(users.c.id == body.user_id)
     )).first()
     if not account_owner:
         raise HTTPException(status_code=404, detail="User was not found")
+    # Subscription ownership is individual-user based. Do not pass the related
+    # workspace/customer ID here: the entitlement table is keyed by users.id.
     if not await user_has_subscription_access(db, account_owner.id):
         raise HTTPException(status_code=402, detail="Individual subscription is not active")
     _client_id, client_secret, redirect_uri, cipher = _google_settings(require_encryption=True)
