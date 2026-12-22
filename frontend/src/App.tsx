@@ -24,6 +24,8 @@ import ResetPassword from "@/pages/ResetPassword";
 import WhatWeOffer from "@/pages/WhatWeOffer";
 import Pricing from "@/pages/Pricing";
 import Billing from "@/pages/Billing";
+import { ThemeProvider } from "@/context/ThemeContext";
+import { ThemeToggle } from "@/components/smady/ThemeToggle";
 
 function PageTransition({ children }: { children: ReactNode }) {
   return (
@@ -66,14 +68,17 @@ function AnimatedRoutes() {
 
 function App() {
   return (
-    <AuthProvider>
-      <AppDataProvider>
-        <BrowserRouter>
-          <AnimatedRoutes />
-          <Toaster position="top-right" />
-        </BrowserRouter>
-      </AppDataProvider>
-    </AuthProvider>
+    <ThemeProvider>
+      <AuthProvider>
+        <AppDataProvider>
+          <BrowserRouter>
+            <AnimatedRoutes />
+            <ThemeToggle />
+            <Toaster position="top-right" />
+          </BrowserRouter>
+        </AppDataProvider>
+      </AuthProvider>
+    </ThemeProvider>
   );
 }
 

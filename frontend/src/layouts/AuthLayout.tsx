@@ -572,7 +572,7 @@ export function AuthLayout({
   return (
     <div className="auth-root grid min-h-screen grid-cols-1 lg:grid-cols-[55fr_45fr]">
       {/* ── Left: Form ── */}
-      <div className="relative flex flex-col justify-center overflow-hidden px-6 py-12 sm:px-12 lg:px-16" style={{ background: "#0a0a0a" }}>
+      <div className="auth-form-panel relative flex flex-col justify-center overflow-hidden px-6 py-12 sm:px-12 lg:px-16" style={{ background: "#0a0a0a" }}>
         <div style={{ position: "absolute", top: 0, left: 0, width: 380, height: 260, background: "radial-gradient(ellipse at 15% 0%, rgba(249,115,22,0.07) 0%, transparent 65%)", pointerEvents: "none" }} />
         {/* Logo — left only */}
         <Link to="/" className="relative z-10 mb-10 flex items-center gap-2.5 w-fit group">

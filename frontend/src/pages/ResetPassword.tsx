@@ -40,7 +40,7 @@ export default function ResetPassword() {
   };
 
   return (
-    <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#080808] px-6 text-white">
+    <main className="reset-password-root relative flex min-h-screen items-center justify-center overflow-hidden bg-[#080808] px-6 text-white">
       <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(circle_at_50%_25%,rgba(249,115,22,0.09),transparent_38%)]" />
       <section className="relative z-10 w-full max-w-md rounded-2xl border border-white/10 bg-[#0f0f10] p-8 shadow-2xl" data-testid="reset-password-card">
         <Link to="/" aria-label="Smady home" className="mb-8 inline-flex"><Logo /></Link>

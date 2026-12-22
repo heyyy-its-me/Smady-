@@ -62,6 +62,7 @@ body {
   :root {
     --background: 24 33% 97%;
     --foreground: 24 12% 8%;
+    --body: 20 8% 40%;
     --card: 0 0% 100%;
     --card-foreground: 24 12% 8%;
     --popover: 0 0% 100%;
@@ -85,6 +86,26 @@ body {
     --chart-4: 43 74% 66%;
     --chart-5: 27 87% 67%;
     --radius: 0.75rem;
+  }
+
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --background: 228 18% 8%;
+    --foreground: 30 20% 96%;
+    --body: 220 10% 72%;
+    --card: 228 16% 12%;
+    --card-foreground: 30 20% 96%;
+    --popover: 228 16% 13%;
+    --popover-foreground: 30 20% 96%;
+    --secondary: 228 14% 17%;
+    --secondary-foreground: 30 20% 96%;
+    --muted: 228 13% 18%;
+    --muted-foreground: 220 10% 64%;
+    --accent: 16 40% 20%;
+    --accent-foreground: 18 100% 76%;
+    --border: 225 12% 23%;
+    --input: 225 12% 27%;
+    --ring: 16 93% 57%;
   }
 }
 
@@ -212,4 +233,75 @@ body {
 
 .rbc-current-time-indicator {
   background-color: #F9622C;
+}
+
+/* Shared dark-theme surfaces also cover modal, menu, table and loading states. */
+:root[data-theme="dark"] body {
+  color-scheme: dark;
+  background: hsl(var(--background));
+  color: hsl(var(--foreground));
+}
+:root[data-theme="dark"] .bg-white,
+:root[data-theme="dark"] .bg-white\/80,
+:root[data-theme="dark"] .bg-white\/90,
+:root[data-theme="dark"] .bg-white\/95 {
+  background-color: hsl(var(--card));
+}
+:root[data-theme="dark"] .text-black { color: hsl(var(--foreground)); }
+:root[data-theme="light"] .auth-root {
+  background: hsl(var(--background));
+  color: hsl(var(--foreground));
+}
+:root[data-theme="light"] .auth-root::before {
+  background-image: linear-gradient(rgb(38 28 20 / 3%) 1px, transparent 1px), linear-gradient(90deg, rgb(38 28 20 / 3%) 1px, transparent 1px);
+}
+:root[data-theme="light"] .auth-form-panel { background: hsl(var(--background)) !important; }
+:root[data-theme="light"] .auth-form-panel [class~="text-white"] { color: hsl(var(--foreground)) !important; }
+:root[data-theme="light"] .auth-form-panel .auth-label { color: hsl(var(--muted-foreground)) !important; }
+:root[data-theme="light"] .auth-form-panel .auth-input {
+  background: hsl(var(--card)) !important;
+  border-color: hsl(var(--border)) !important;
+  color: hsl(var(--foreground)) !important;
+}
+:root[data-theme="light"] .auth-form-panel .auth-input::placeholder { color: hsl(var(--muted-foreground)) !important; }
+:root[data-theme="light"] .reset-password-root { background: hsl(var(--background)); color: hsl(var(--foreground)); }
+:root[data-theme="light"] .reset-password-root > section { background: hsl(var(--card)); border-color: hsl(var(--border)); }
+:root[data-theme="light"] .reset-password-root [class~="text-white"] { color: hsl(var(--foreground)) !important; }
+:root[data-theme="light"] .reset-password-root [class*="text-white/"] { color: hsl(var(--muted-foreground)) !important; }
+:root[data-theme="light"] .reset-password-root input { background: hsl(var(--background)); color: hsl(var(--foreground)); border-color: hsl(var(--border)); }
+:root[data-theme="dark"] input,
+:root[data-theme="dark"] textarea,
+:root[data-theme="dark"] select {
+  color-scheme: dark;
+}
+:root[data-theme="dark"] .shadow-card,
+:root[data-theme="dark"] .shadow-nav,
+:root[data-theme="dark"] .shadow-soft {
+  box-shadow: 0 16px 48px -24px rgb(0 0 0 / 72%);
+}
+:root[data-theme="dark"] .rbc-month-view,
+:root[data-theme="dark"] .rbc-time-view,
+:root[data-theme="dark"] .rbc-month-row + .rbc-month-row,
+:root[data-theme="dark"] .rbc-day-bg + .rbc-day-bg,
+:root[data-theme="dark"] .rbc-header + .rbc-header,
+:root[data-theme="dark"] .rbc-header,
+:root[data-theme="dark"] .rbc-time-header-content,
+:root[data-theme="dark"] .rbc-time-content,
+:root[data-theme="dark"] .rbc-time-content > * + * > *,
+:root[data-theme="dark"] .rbc-timeslot-group {
+  border-color: hsl(var(--border));
+}
+:root[data-theme="dark"] .rbc-header,
+:root[data-theme="dark"] .rbc-off-range-bg { background: hsl(var(--muted)); }
+:root[data-theme="dark"] .rbc-today { background: hsl(16 45% 17%); }
+:root[data-theme="dark"] .rbc-date-cell { color: hsl(var(--foreground)); }
+:root[data-theme="dark"] .rbc-off-range { color: hsl(var(--muted-foreground)); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
