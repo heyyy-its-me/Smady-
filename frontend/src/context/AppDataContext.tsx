@@ -148,7 +148,7 @@ interface AppDataContextType {
   refreshLeads: (runId?: string, offset?: number, limit?: number) => Promise<void>;
 
   campaigns: Campaign[];
-  addCampaign: (data: { name: string; subject: string; body: string; companyName?: string; productName?: string; productDescription?: string; recipientSource?: string; runId?: string; selectedLeadIds?: string[]; recipientsOptedIn: boolean }) => Promise<void>;
+  addCampaign: (data: { name: string; subject: string; body: string; companyName?: string; productName?: string; productDescription?: string; recipientSource?: string; runId?: string; selectedLeadIds?: string[] }) => Promise<void>;
 
   meetings: Meeting[];
   refreshMeetings: () => Promise<void>;
@@ -405,12 +405,10 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         requestId = data.request_id;
         setPendingLeadsRequestId(requestId);
       }
-      const result = await smartPoll(`/leads/status/${requestId}`, onTimeout, signal);
+      await smartPoll(`/leads/status/${requestId}`, onTimeout, signal);
+      window.clearTimeout(timer);
       if (signal.aborted) return;
       setPendingLeadsRequestId(null);
-      if (result.status !== "completed") {
-        throw new Error(result.error || result.message || `Lead generation ${result.status}.`);
-      }
       await refreshLeads();
       await refreshDashboard();
     } catch (e) {

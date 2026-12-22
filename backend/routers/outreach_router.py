@@ -1,20 +1,16 @@
 from fastapi import APIRouter, Depends, HTTPException, Header
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel
 from typing import Optional, List
-from sqlalchemy import select, insert, update, func, or_
-from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy import select, insert, update, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from datetime import datetime, timezone, date, timedelta
 import uuid
 import logging
 import os
-import hashlib
-import hmac
 
 from database import get_db
-from models import outreach_campaigns, outreach_emails, outreach_send_claims, outreach_suppressions, lead_results
+from models import outreach_campaigns, outreach_emails, lead_results
 from auth import get_current_user, enforce_rate_limit, rate_limit_key
-from routers.billing_router import enforce_usage_limit
 from webhooks import trigger_webhook, is_webhook_configured, verify_callback_secret
 from routers.leads_router import _normalize_lead
 
@@ -100,7 +96,6 @@ async def create_campaign(body: CampaignCreateRequest, user: dict = Depends(get_
         eligible = [lead for lead in eligible if lead.get("id") in selected_ids_set]
     
     leads_count = len(eligible)
-    await enforce_usage_limit(db, user["id"], "emails", leads_count)
 
     subject = (body.subject or body.name).strip()
     request_id = uuid.uuid4()
@@ -345,16 +340,16 @@ async def log_emails_sent(
             await db.execute(insert(outreach_emails).values(**email_obj))
             logged_count += 1
         except Exception as e:
-            logger.error("Failed to persist outreach event at item index %s", idx)
-            errors.append(f"Item {idx}: persistence failed")
+            logger.error(f"Failed to log email at index {idx}: {str(e)}", exc_info=True)
+            errors.append(f"Item {idx}: {str(e)}")
     
     # Commit all changes at once
     try:
         await db.commit()
     except Exception as e:
-        logger.error("Outreach event batch commit failed")
+        logger.error(f"Database commit failed: {str(e)}", exc_info=True)
         await db.rollback()
-        raise HTTPException(status_code=500, detail="Unable to persist outreach events")
+        raise HTTPException(status_code=500, detail=f"Database error during commit: {str(e)}")
     
     response = {
         "logged": logged_count,
@@ -366,164 +361,3 @@ async def log_emails_sent(
         response["errors"] = errors
     
     return response
-
-
-class SendClaimRequest(BaseModel):
-    campaign_id: str
-    user_id: str
-    lead_id: str = Field(min_length=1, max_length=200)
-    recipient_email: EmailStr
-
-
-class SendResultRequest(SendClaimRequest):
-    status: str
-    gmail_message_id: Optional[str] = None
-    error_code: Optional[str] = None
-
-
-class UnsubscribeRequest(BaseModel):
-    user_id: str
-    email: EmailStr
-    token: str = Field(min_length=64, max_length=64, pattern=r"^[0-9a-f]{64}$")
-
-
-def _unsubscribe_signature(user_id: str, normalized_email: str, secret: str) -> str:
-    message = f"{user_id}:{normalized_email}".encode("utf-8")
-    return hmac.new(secret.encode("utf-8"), message, hashlib.sha256).hexdigest()
-
-
-@router.post("/unsubscribe")
-async def unsubscribe_recipient(body: UnsubscribeRequest, db: AsyncSession = Depends(get_db)):
-    """Persist a signed, user-scoped unsubscribe without storing the raw address."""
-    secret = os.environ.get("SMADY_UNSUBSCRIBE_SECRET", "").strip()
-    if len(secret) < 32:
-        raise HTTPException(status_code=503, detail="Unsubscribe processing is not configured")
-    try:
-        user_uuid = uuid.UUID(body.user_id)
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid unsubscribe link")
-    normalized_email = str(body.email).strip().lower()
-    expected = _unsubscribe_signature(str(user_uuid), normalized_email, secret)
-    if not hmac.compare_digest(body.token, expected):
-        raise HTTPException(status_code=400, detail="Invalid unsubscribe link")
-    email_hash = hashlib.sha256(normalized_email.encode("utf-8")).hexdigest()
-    stmt = pg_insert(outreach_suppressions).values(
-        user_id=user_uuid, email_hash=email_hash,
-    ).on_conflict_do_nothing(index_elements=[outreach_suppressions.c.user_id, outreach_suppressions.c.email_hash])
-    await db.execute(stmt)
-    await db.commit()
-    return {"unsubscribed": True}
-
-
-@router.post("/send-claim")
-async def claim_campaign_email_send(body: SendClaimRequest, x_callback_secret: Optional[str] = Header(None), db: AsyncSession = Depends(get_db)):
-    verify_callback_secret(x_callback_secret)
-    try:
-        campaign_uuid, user_uuid = uuid.UUID(body.campaign_id), uuid.UUID(body.user_id)
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid campaign or user id")
-    lead_id = body.lead_id.strip()
-    if not lead_id:
-        raise HTTPException(status_code=400, detail="lead_id is required")
-    campaign = await db.execute(select(outreach_campaigns).where(
-        outreach_campaigns.c.id == campaign_uuid, outreach_campaigns.c.user_id == user_uuid
-    ))
-    campaign_row = campaign.first()
-    if not campaign_row:
-        raise HTTPException(status_code=404, detail="Campaign not found for user")
-    if not getattr(campaign_row, "recipients_opted_in", False) or not getattr(campaign_row, "recipients_opted_in_at", None):
-        logger.warning("Outreach send claim denied because recipient consent attestation is absent")
-        return {"claimed": False, "status": "consent_attestation_required"}
-
-    recipient_email = str(body.recipient_email).strip().lower()
-    email_hash = hashlib.sha256(recipient_email.encode("utf-8")).hexdigest()
-    suppressed = await db.execute(select(outreach_suppressions.c.id).where(
-        outreach_suppressions.c.user_id == user_uuid,
-        outreach_suppressions.c.email_hash == email_hash,
-    ).limit(1))
-    if suppressed.first():
-        logger.info("Outreach send claim skipped for a suppressed recipient")
-        return {"claimed": False, "status": "recipient_unsubscribed"}
-
-    # Existing tracking rows are the historical source of truth. sent_at is
-    # reliable for older rows; opened/replied also prove delivery if sent_at was absent.
-    historical = await db.execute(select(outreach_emails.c.id).where(
-        outreach_emails.c.campaign_id == campaign_uuid,
-        outreach_emails.c.lead_id == lead_id,
-        or_(outreach_emails.c.sent_at.is_not(None), func.lower(outreach_emails.c.status).in_({"sent", "opened", "replied"})),
-    ).limit(1))
-    if historical.first():
-        logger.info("Historical successful outreach send found; replay skipped")
-        return {"claimed": False, "status": "historical_send_exists"}
-    campaign_status = str(campaign_row.status or "").strip().lower()
-    if campaign_status not in {"queued", "draft", "failed", ""}:
-        logger.warning("Campaign has prior activity but no matching historical lead record; replay blocked")
-        return {"claimed": False, "status": "historical_state_unverifiable"}
-
-    stmt = pg_insert(outreach_send_claims).values(
-        campaign_id=campaign_uuid, user_id=user_uuid, lead_id=lead_id,
-        recipient_email=recipient_email, status="sending", attempt_count=1,
-    ).on_conflict_do_nothing(index_elements=[outreach_send_claims.c.campaign_id, outreach_send_claims.c.lead_id]).returning(outreach_send_claims.c.id)
-    inserted = await db.execute(stmt)
-    claim_id = inserted.scalar_one_or_none()
-    if claim_id:
-        await db.commit()
-        return {"claimed": True, "status": "sending", "attempt_count": 1}
-    retry = await db.execute(update(outreach_send_claims).where(
-        outreach_send_claims.c.campaign_id == campaign_uuid,
-        outreach_send_claims.c.lead_id == lead_id,
-        outreach_send_claims.c.recipient_email == recipient_email,
-        outreach_send_claims.c.status == "retryable_failure",
-        outreach_send_claims.c.attempt_count < 3,
-    ).values(status="sending", attempt_count=outreach_send_claims.c.attempt_count + 1, last_error_code=None).returning(outreach_send_claims.c.attempt_count))
-    attempt = retry.scalar_one_or_none()
-    await db.commit()
-    if attempt:
-        return {"claimed": True, "status": "sending", "attempt_count": attempt}
-    return {"claimed": False, "status": "already_claimed_or_sent"}
-
-
-@router.post("/send-result")
-async def record_campaign_email_send_result(body: SendResultRequest, x_callback_secret: Optional[str] = Header(None), db: AsyncSession = Depends(get_db)):
-    verify_callback_secret(x_callback_secret)
-    try:
-        campaign_uuid, user_uuid = uuid.UUID(body.campaign_id), uuid.UUID(body.user_id)
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid campaign or user id")
-    if body.status not in {"sent", "retryable_failure", "failed", "unknown"}:
-        raise HTTPException(status_code=400, detail="Unsupported send result status")
-    if body.status == "sent" and not body.gmail_message_id:
-        raise HTTPException(status_code=400, detail="gmail_message_id is required for a sent result")
-    if body.status == "retryable_failure" and body.error_code != "429":
-        raise HTTPException(status_code=400, detail="Only a confirmed Gmail 429 can be retried")
-    result = await db.execute(select(outreach_send_claims).where(
-        outreach_send_claims.c.campaign_id == campaign_uuid,
-        outreach_send_claims.c.user_id == user_uuid,
-        outreach_send_claims.c.lead_id == body.lead_id.strip(),
-    ).with_for_update())
-    claim = result.first()
-    if not claim:
-        raise HTTPException(status_code=404, detail="Send claim not found")
-    if claim.recipient_email.lower() != str(body.recipient_email).lower():
-        raise HTTPException(status_code=409, detail="Recipient does not match the send claim")
-    if claim.status == "sent" and body.status == "sent" and claim.gmail_message_id == body.gmail_message_id:
-        return {"recorded": True, "status": "sent", "duplicate": True}
-    if claim.status == body.status and claim.last_error_code == body.error_code:
-        return {"recorded": True, "status": claim.status, "duplicate": True}
-    if claim.status != "sending":
-        raise HTTPException(status_code=409, detail="Send claim is not in progress")
-    if body.status == "sent":
-        await db.execute(insert(outreach_emails).values(
-            campaign_id=campaign_uuid,
-            lead_id=body.lead_id.strip(),
-            email=str(body.recipient_email).lower(),
-            status="sent",
-            sent_at=datetime.now(timezone.utc),
-        ))
-    await db.execute(update(outreach_send_claims).where(outreach_send_claims.c.id == claim.id).values(
-        status=body.status,
-        gmail_message_id=body.gmail_message_id if body.status == "sent" else None,
-        last_error_code=body.error_code,
-    ))
-    await db.commit()
-    return {"recorded": True, "status": body.status, "duplicate": False}

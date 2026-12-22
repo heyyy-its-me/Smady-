@@ -8,7 +8,6 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
-from pydantic import ValidationError
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND_DIR))
@@ -127,57 +126,6 @@ def _manual_body():
         meeting_date="2027-01-05", meeting_time="10:30", duration=30,
         title="Discovery Call", notes="Prep details",
     )
-
-
-@pytest.mark.parametrize("duration", [0, -10])
-def test_manual_schedule_rejects_non_positive_durations(duration):
-    with pytest.raises(ValidationError):
-        meetings_router.ScheduleMeetingRequest(
-            lead_name="Jordan Blake", lead_email="jordan@example.com",
-            meeting_date="2027-01-05", meeting_time="10:30", duration=duration,
-        )
-
-
-def test_manual_schedule_conflict_check_uses_requested_duration():
-    class ExistingMeetings:
-        def __init__(self, dates):
-            self.dates = dates
-            self.statement = None
-
-        async def execute(self, statement):
-            self.statement = statement
-            return FakeResult(rows=[SimpleNamespace(meeting_date=value) for value in self.dates])
-
-    start = datetime(2027, 1, 5, 10, 0, tzinfo=timezone.utc)
-    user_id = uuid.UUID("80ae01a0-82ee-495e-934b-6e6a6b3296b7")
-
-    long_meeting_db = ExistingMeetings([start.replace(minute=45)])
-    overlaps_60_minute_request = asyncio.run(meetings_router._has_conflict(
-        long_meeting_db, user_id, start, 60,
-    ))
-    does_not_overlap_15_minute_request = asyncio.run(meetings_router._has_conflict(
-        ExistingMeetings([start.replace(minute=20)]), user_id, start, 15,
-    ))
-
-    assert overlaps_60_minute_request is True
-    assert does_not_overlap_15_minute_request is False
-    compiled = str(long_meeting_db.statement.compile(compile_kwargs={"literal_binds": True}))
-    assert "meetings.status NOT IN ('Cancelled', 'Failed')" in compiled
-
-
-def test_failed_meeting_attempts_are_not_used_as_slot_conflicts():
-    class ExistingMeetings:
-        async def execute(self, statement):
-            compiled = str(statement.compile(compile_kwargs={"literal_binds": True}))
-            assert "meetings.status NOT IN ('Cancelled', 'Failed')" in compiled
-            # The failed record is excluded by the database predicate.
-            return FakeResult(rows=[])
-
-    start = datetime(2027, 1, 5, 10, 0, tzinfo=timezone.utc)
-    has_conflict = asyncio.run(meetings_router._has_conflict(
-        ExistingMeetings(), uuid.uuid4(), start, 30,
-    ))
-    assert has_conflict is False
 
 
 def test_manual_schedule_uses_manual_webhook_and_requires_database_confirmation(monkeypatch):

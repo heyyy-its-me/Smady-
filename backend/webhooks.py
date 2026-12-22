@@ -17,7 +17,6 @@ WEBHOOK_ENV_MAP = {
 # Webhooks that use GET with query params instead of POST with JSON body.
 # Discovered empirically: n8n book-slot is configured as GET.
 WEBHOOK_GET_KINDS = {"meetings"}
-WEBHOOK_AUTH_KINDS = {"leads", "outreach"}
 
 
 def is_webhook_configured(kind: str) -> bool:
@@ -46,24 +45,13 @@ async def trigger_webhook(kind: str, payload: dict) -> bool:
                     "Idempotency-Key": f"manual-meeting:{payload['user_id']}:{payload['meeting_id']}"
                 }
                 resp = await client.post(url, json=payload, headers=headers)
-            elif kind in WEBHOOK_AUTH_KINDS:
-                callback_secret = os.environ.get("N8N_CALLBACK_SECRET", "").strip()
-                if not callback_secret:
-                    logger.error("n8n webhook '%s' cannot be called without callback authentication", kind)
-                    return False
-                resp = await client.post(
-                    url,
-                    json=payload,
-                    headers={"X-Callback-Secret": callback_secret},
-                )
             else:
                 resp = await client.post(url, json=payload)
             if resp.status_code >= 400:
                 if kind == "manual_meetings":
                     logger.error("n8n webhook '%s' returned HTTP %s", kind, resp.status_code)
                 else:
-                    # Response bodies can echo lead and campaign payloads; retain status only.
-                    logger.error("n8n webhook '%s' returned HTTP %s", kind, resp.status_code)
+                    logger.error(f"n8n webhook '{kind}' returned {resp.status_code}: {resp.text[:200]}")
                 return False
             logger.info(f"n8n webhook '{kind}' → {resp.status_code}")
         return True

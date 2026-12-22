@@ -35,7 +35,7 @@ export default async function handler(req: ProxyRequest, res: ServerResponse) {
   let body: BodyInit | undefined;
   if (req.method !== "GET" && req.method !== "HEAD") {
     if (typeof req.body === "string") body = req.body;
-    else if (Buffer.isBuffer(req.body)) body = new Uint8Array(req.body);
+    else if (Buffer.isBuffer(req.body)) body = req.body;
     else if (req.body !== undefined) {
       body = JSON.stringify(req.body);
       if (!headers.has("content-type")) headers.set("content-type", "application/json");

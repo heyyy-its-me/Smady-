@@ -10,8 +10,7 @@ const SelectGroup = SelectPrimitive.Group
 
 const SelectValue = SelectPrimitive.Value
 
-/** @type {React.ForwardRefRenderFunction<React.ElementRef<typeof SelectPrimitive.Trigger>, React.ComponentPropsWithoutRef<typeof SelectPrimitive.Trigger>>} */
-const SelectTriggerImpl = ({ className, children, ...props }, ref) => (
+const SelectTrigger = React.forwardRef(({ className, children, ...props }, ref) => (
   <SelectPrimitive.Trigger
     ref={ref}
     className={cn(
@@ -24,37 +23,31 @@ const SelectTriggerImpl = ({ className, children, ...props }, ref) => (
       <ChevronDown className="h-4 w-4 opacity-50" />
     </SelectPrimitive.Icon>
   </SelectPrimitive.Trigger>
-)
-const SelectTrigger = React.forwardRef(SelectTriggerImpl)
+))
 SelectTrigger.displayName = SelectPrimitive.Trigger.displayName
 
-/** @type {React.ForwardRefRenderFunction<React.ElementRef<typeof SelectPrimitive.ScrollUpButton>, React.ComponentPropsWithoutRef<typeof SelectPrimitive.ScrollUpButton>>} */
-const SelectScrollUpButtonImpl = ({ className, ...props }, ref) => (
+const SelectScrollUpButton = React.forwardRef(({ className, ...props }, ref) => (
   <SelectPrimitive.ScrollUpButton
     ref={ref}
     className={cn("flex cursor-default items-center justify-center py-1", className)}
     {...props}>
     <ChevronUp className="h-4 w-4" />
   </SelectPrimitive.ScrollUpButton>
-)
-const SelectScrollUpButton = React.forwardRef(SelectScrollUpButtonImpl)
+))
 SelectScrollUpButton.displayName = SelectPrimitive.ScrollUpButton.displayName
 
-/** @type {React.ForwardRefRenderFunction<React.ElementRef<typeof SelectPrimitive.ScrollDownButton>, React.ComponentPropsWithoutRef<typeof SelectPrimitive.ScrollDownButton>>} */
-const SelectScrollDownButtonImpl = ({ className, ...props }, ref) => (
+const SelectScrollDownButton = React.forwardRef(({ className, ...props }, ref) => (
   <SelectPrimitive.ScrollDownButton
     ref={ref}
     className={cn("flex cursor-default items-center justify-center py-1", className)}
     {...props}>
     <ChevronDown className="h-4 w-4" />
   </SelectPrimitive.ScrollDownButton>
-)
-const SelectScrollDownButton = React.forwardRef(SelectScrollDownButtonImpl)
+))
 SelectScrollDownButton.displayName =
   SelectPrimitive.ScrollDownButton.displayName
 
-/** @type {React.ForwardRefRenderFunction<React.ElementRef<typeof SelectPrimitive.Content>, React.ComponentPropsWithoutRef<typeof SelectPrimitive.Content>>} */
-const SelectContentImpl = ({ className, children, position = "popper", ...props }, ref) => (
+const SelectContent = React.forwardRef(({ className, children, position = "popper", ...props }, ref) => (
   <SelectPrimitive.Portal>
     <SelectPrimitive.Content
       ref={ref}
@@ -75,22 +68,18 @@ const SelectContentImpl = ({ className, children, position = "popper", ...props 
       <SelectScrollDownButton />
     </SelectPrimitive.Content>
   </SelectPrimitive.Portal>
-)
-const SelectContent = React.forwardRef(SelectContentImpl)
+))
 SelectContent.displayName = SelectPrimitive.Content.displayName
 
-/** @type {React.ForwardRefRenderFunction<React.ElementRef<typeof SelectPrimitive.Label>, React.ComponentPropsWithoutRef<typeof SelectPrimitive.Label>>} */
-const SelectLabelImpl = ({ className, ...props }, ref) => (
+const SelectLabel = React.forwardRef(({ className, ...props }, ref) => (
   <SelectPrimitive.Label
     ref={ref}
     className={cn("px-2 py-1.5 text-sm font-semibold", className)}
     {...props} />
-)
-const SelectLabel = React.forwardRef(SelectLabelImpl)
+))
 SelectLabel.displayName = SelectPrimitive.Label.displayName
 
-/** @type {React.ForwardRefRenderFunction<React.ElementRef<typeof SelectPrimitive.Item>, React.ComponentPropsWithoutRef<typeof SelectPrimitive.Item>>} */
-const SelectItemImpl = ({ className, children, ...props }, ref) => (
+const SelectItem = React.forwardRef(({ className, children, ...props }, ref) => (
   <SelectPrimitive.Item
     ref={ref}
     className={cn(
@@ -105,18 +94,15 @@ const SelectItemImpl = ({ className, children, ...props }, ref) => (
     </span>
     <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
   </SelectPrimitive.Item>
-)
-const SelectItem = React.forwardRef(SelectItemImpl)
+))
 SelectItem.displayName = SelectPrimitive.Item.displayName
 
-/** @type {React.ForwardRefRenderFunction<React.ElementRef<typeof SelectPrimitive.Separator>, React.ComponentPropsWithoutRef<typeof SelectPrimitive.Separator>>} */
-const SelectSeparatorImpl = ({ className, ...props }, ref) => (
+const SelectSeparator = React.forwardRef(({ className, ...props }, ref) => (
   <SelectPrimitive.Separator
     ref={ref}
     className={cn("-mx-1 my-1 h-px bg-muted", className)}
     {...props} />
-)
-const SelectSeparator = React.forwardRef(SelectSeparatorImpl)
+))
 SelectSeparator.displayName = SelectPrimitive.Separator.displayName
 
 export {

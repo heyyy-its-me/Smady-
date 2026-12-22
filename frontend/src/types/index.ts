@@ -50,7 +50,7 @@ export interface Campaign {
   body?: string;
 }
 
-export type MeetingStatus = "Confirmed" | "Pending Reply" | "Auto-Booked" | "Scheduled";
+export type MeetingStatus = "Confirmed" | "Pending Reply" | "Auto-Booked";
 
 export interface Meeting {
   id: string;
@@ -64,10 +64,6 @@ export interface Meeting {
   source: "agent" | "manual";
   notes: string | null;
   created_at: string;
-  company?: string;
-  date?: string;
-  time?: string;
-  link?: string;
 }
 
 export type ProposalStatus = "needs_review" | "Needs Review" | "sent" | "Sent" | "Approved" | "Rejected" | "webhook_not_configured" | "sent_after_revision" | "pending";
@@ -93,9 +89,6 @@ export interface Proposal {
   subject?: string | null;
   body_html?: string | null;
   is_revision?: boolean;
-  generatedDate?: string;
-  status?: ProposalStatus;
-  content?: string;
 }
 
 export interface ReviewQueue {

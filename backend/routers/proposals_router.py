@@ -594,31 +594,6 @@ async def get_proposal(
 
 # ── POST /api/proposals/{meeting_id}/approve ──────────────────────────────────
 
-async def _claim_proposal_notification(db: AsyncSession, meeting_id: str, review_scope):
-    sent_states = {"sent", "Sent", "sent_after_revision"}
-    result = await db.execute(update(public_proposal_review_log).where(
-        public_proposal_review_log.c.meeting_id == meeting_id,
-        review_scope,
-        public_proposal_review_log.c.final_status.notin_(sent_states | {"sending", "send_unknown"}),
-    ).values(final_status="sending").returning(public_proposal_review_log.c.id))
-    claim_id = result.scalar_one_or_none()
-    if claim_id:
-        await db.commit()
-    return claim_id
-
-
-async def _claim_proposal_regeneration(db: AsyncSession, meeting_id: str, review_scope):
-    blocked = {"sent", "Sent", "sent_after_revision", "Rejected", "regenerating", "regeneration_unknown"}
-    result = await db.execute(update(public_proposal_review_log).where(
-        public_proposal_review_log.c.meeting_id == meeting_id,
-        review_scope,
-        public_proposal_review_log.c.final_status.notin_(blocked),
-    ).values(final_status="regenerating").returning(public_proposal_review_log.c.id))
-    claim_id = result.scalar_one_or_none()
-    if claim_id:
-        await db.commit()
-    return claim_id
-
 @router.post("/{proposal_ref}/approve")
 async def approve_proposal(
     proposal_ref: str,
@@ -691,21 +666,6 @@ async def approve_proposal(
 
     # Call n8n approve webhook
     if approve_url:
-        sent_states = {"sent", "Sent", "sent_after_revision"}
-        claim_id = await _claim_proposal_notification(db, meeting_id, review_scope)
-        if not claim_id:
-            current = await db.execute(select(public_proposal_review_log.c.final_status).where(
-                public_proposal_review_log.c.meeting_id == meeting_id, review_scope
-            ).limit(1))
-            row = current.first()
-            status = row.final_status if row else None
-            if status in sent_states:
-                return {"message": "Proposal email was already sent", "meeting_id": meeting_id, "duplicate": True}
-            if status == "sending":
-                return {"message": "Proposal email is already being sent", "meeting_id": meeting_id, "duplicate": True}
-            if status == "send_unknown":
-                raise HTTPException(status_code=409, detail="Proposal send outcome is unknown; reconcile before retrying")
-            raise HTTPException(status_code=409, detail="Proposal is not eligible to send")
         webhook_url = f"{approve_url}?meeting_id={meeting_id}"
         logger.info("[APPROVE] calling configured n8n webhook")
         try:
@@ -737,19 +697,11 @@ async def approve_proposal(
                 }
             else:
                 logger.error("n8n approve webhook returned status %s", resp.status_code)
-                await db.execute(update(public_proposal_review_log).where(
-                    public_proposal_review_log.c.meeting_id == meeting_id, review_scope
-                ).values(final_status="send_unknown"))
-                await db.commit()
                 raise HTTPException(status_code=502, detail=f"n8n approve webhook returned {resp.status_code}")
         except HTTPException:
             raise
         except Exception:
             logger.error("n8n approve webhook request failed")
-            await db.execute(update(public_proposal_review_log).where(
-                public_proposal_review_log.c.meeting_id == meeting_id, review_scope
-            ).values(final_status="send_unknown"))
-            await db.commit()
             raise HTTPException(status_code=502, detail="Failed to reach n8n approve webhook")
     else:
         # No webhook — update local DB status as a dry-run
@@ -839,18 +791,6 @@ async def reject_proposal(
                 raise HTTPException(status_code=404, detail="Proposal not found")
 
     if reject_url:
-        claim_id = await _claim_proposal_regeneration(db, meeting_id, review_scope)
-        if not claim_id:
-            current = await db.execute(select(public_proposal_review_log.c.final_status).where(
-                public_proposal_review_log.c.meeting_id == meeting_id, review_scope
-            ).limit(1))
-            row = current.first()
-            status = row.final_status if row else None
-            if status in {"Rejected", "regenerating"}:
-                return {"message": "Proposal feedback was already submitted", "meeting_id": meeting_id, "duplicate": True}
-            if status == "regeneration_unknown":
-                raise HTTPException(status_code=409, detail="Proposal regeneration outcome is unknown; reconcile before retrying")
-            raise HTTPException(status_code=409, detail="Proposal is not eligible for regeneration")
         # n8n form trigger expects form-encoded POST with the exact field names
         # the form defines: "Meeting ID" and "Feedback"
         form_data = {"Meeting ID": meeting_id, "Feedback": body.feedback}
@@ -888,10 +828,6 @@ async def reject_proposal(
                 }
         except Exception:
             logger.error("n8n reject form request failed")
-            await db.execute(update(public_proposal_review_log).where(
-                public_proposal_review_log.c.meeting_id == meeting_id, review_scope
-            ).values(final_status="regeneration_unknown"))
-            await db.commit()
             raise HTTPException(status_code=502, detail="Failed to reach n8n reject form")
     else:
         result = await db.execute(

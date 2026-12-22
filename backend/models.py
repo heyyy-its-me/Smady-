@@ -1,5 +1,5 @@
 import uuid
-from sqlalchemy import Table, Column, String, Integer, Text, DateTime, Date, ForeignKey, Boolean, Numeric, BigInteger, ARRAY, Index
+from sqlalchemy import Table, Column, String, Integer, Text, DateTime, Date, ForeignKey, Boolean, Numeric, BigInteger, ARRAY
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.sql import func
 from database import metadata, DB_SCHEMA
@@ -159,12 +159,8 @@ stripe_subscriptions = Table(
     Column("stripe_customer_id", String),
     Column("stripe_price_id", String),
     Column("plan_id", String),
-    Column("plan_key", String),
     Column("status", String, nullable=False),
-    Column("current_period_start", DateTime(timezone=True)),
     Column("current_period_end", DateTime(timezone=True)),
-    Column("grace_period_ends_at", DateTime(timezone=True)),
-    Column("usage_limits", JSONB),
     Column("cancel_at_period_end", Boolean, nullable=False, server_default="false"),
     Column("cancel_at", DateTime(timezone=True)),
     Column("canceled_at", DateTime(timezone=True)),
@@ -178,10 +174,6 @@ stripe_customers = Table(
     "stripe_customers", metadata,
     Column("user_id", UUID(as_uuid=True), ForeignKey("public.users.id"), primary_key=True),
     Column("stripe_customer_id", String, nullable=False, unique=True),
-    Column("trial_consumed", Boolean, nullable=False, server_default="false"),
-    Column("trial_checkout_session_id", String),
-    Column("trial_claimed_plan_key", String),
-    Column("trial_claimed_until", DateTime(timezone=True)),
     Column("created_at", DateTime(timezone=True), server_default=func.now()),
     Column("updated_at", DateTime(timezone=True), server_default=func.now(), onupdate=func.now()),
     schema=DB_SCHEMA,
@@ -353,34 +345,3 @@ outreach_emails = Table(
     Column("created_at", DateTime(timezone=True), server_default=func.now()),
     schema=DB_SCHEMA,
 )
-
-# Durable per-campaign recipient gate. Historical protection also consults
-# outreach_emails before creating the first claim for a campaign/lead pair.
-outreach_send_claims = Table(
-    "outreach_send_claims", metadata,
-    Column("id", UUID(as_uuid=True), primary_key=True, default=uuid.uuid4),
-    Column("campaign_id", UUID(as_uuid=True), ForeignKey(f"{DB_SCHEMA}.outreach_campaigns.id", ondelete="CASCADE"), nullable=False),
-    Column("user_id", UUID(as_uuid=True), ForeignKey("public.users.id", ondelete="CASCADE"), nullable=False),
-    Column("lead_id", Text, nullable=False),
-    Column("recipient_email", String, nullable=False),
-    Column("status", String, nullable=False, server_default="sending"),
-    Column("attempt_count", Integer, nullable=False, server_default="1"),
-    Column("gmail_message_id", Text, nullable=True),
-    Column("last_error_code", String, nullable=True),
-    Column("created_at", DateTime(timezone=True), server_default=func.now()),
-    Column("updated_at", DateTime(timezone=True), server_default=func.now(), onupdate=func.now()),
-    schema=DB_SCHEMA,
-)
-Index("uq_outreach_send_claim_campaign_lead", outreach_send_claims.c.campaign_id, outreach_send_claims.c.lead_id, unique=True)
-
-# Store only a normalized recipient hash. Suppressions are scoped to the
-# individual Smady account whose sender identity carried the unsubscribe link.
-outreach_suppressions = Table(
-    "outreach_suppressions", metadata,
-    Column("id", UUID(as_uuid=True), primary_key=True, default=uuid.uuid4),
-    Column("user_id", UUID(as_uuid=True), ForeignKey("public.users.id", ondelete="CASCADE"), nullable=False),
-    Column("email_hash", String(64), nullable=False),
-    Column("created_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
-    schema=DB_SCHEMA,
-)
-Index("uq_outreach_suppression_user_email", outreach_suppressions.c.user_id, outreach_suppressions.c.email_hash, unique=True)

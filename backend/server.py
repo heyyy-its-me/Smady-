@@ -1,6 +1,5 @@
 from fastapi import FastAPI, APIRouter, Request
 from fastapi.responses import JSONResponse
-from sqlalchemy import text
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
@@ -117,22 +116,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-
-@app.get("/health/live", include_in_schema=False)
-async def health_live():
-    return {"status": "ok"}
-
-
-@app.get("/health/ready", include_in_schema=False)
-async def health_ready():
-    try:
-        async with engine.connect() as connection:
-            await connection.execute(text("SELECT 1"))
-    except Exception:
-        logger.warning("Database readiness check failed")
-        return JSONResponse(status_code=503, content={"status": "not_ready"})
-    return {"status": "ready"}
 
 logging.basicConfig(
     level=logging.INFO,

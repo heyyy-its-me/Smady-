@@ -2,8 +2,7 @@ import * as React from "react"
 
 import { cn } from "@/lib/utils"
 
-/** @type {React.ForwardRefRenderFunction<HTMLInputElement, React.ComponentPropsWithoutRef<"input">>} */
-const InputImpl = ({ className, type, ...props }, ref) => {
+const Input = React.forwardRef(({ className, type, ...props }, ref) => {
   return (
     <input
       type={type}
@@ -14,8 +13,7 @@ const InputImpl = ({ className, type, ...props }, ref) => {
       ref={ref}
       {...props} />
   );
-}
-const Input = React.forwardRef(InputImpl)
+})
 Input.displayName = "Input"
 
 export { Input }

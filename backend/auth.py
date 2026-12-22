@@ -12,7 +12,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from database import get_db
-from models import users, login_attempts, customers, stripe_subscriptions
+from models import users, login_attempts, customers, customer_subscriptions
 
 JWT_ALGORITHM = "HS256"
 MAX_ATTEMPTS = 5
@@ -196,44 +196,38 @@ def _subscription_is_entitled(row, now: datetime | None = None) -> bool:
     now = now or datetime.now(timezone.utc)
     status = (row.status or "").lower()
     if status in {"active", "trialing"}:
-        return bool(row.current_period_end and row.current_period_end > now and row.usage_limits)
+        return bool(row.current_period_end and row.current_period_end > now)
     if status == "past_due":
-        return bool(row.grace_period_ends_at and row.grace_period_ends_at > now and row.usage_limits)
+        return bool(row.grace_period_ends_at and row.grace_period_ends_at > now)
     return False
 
 
-async def user_has_subscription_access(db: AsyncSession, user_id) -> bool:
+async def customer_has_subscription_access(db: AsyncSession, customer_id) -> bool:
     if not subscription_access_enabled():
         return True
-    if not user_id:
+    if not customer_id:
         return False
     try:
-        user_uuid = user_id if isinstance(user_id, uuid.UUID) else uuid.UUID(str(user_id))
+        customer_uuid = customer_id if isinstance(customer_id, uuid.UUID) else uuid.UUID(str(customer_id))
     except (TypeError, ValueError):
         return False
     result = await db.execute(
-        select(stripe_subscriptions)
-        .where(stripe_subscriptions.c.user_id == user_uuid)
-        .order_by(stripe_subscriptions.c.updated_at.desc())
-        .limit(1)
+        select(customer_subscriptions).where(customer_subscriptions.c.customer_id == customer_uuid)
     )
     return _subscription_is_entitled(result.first())
 
 
 async def attach_subscription_fields(db: AsyncSession, user: dict) -> dict:
-    user_id = user.get("id")
+    customer_id = user.get("customer_id")
     row = None
-    if user_id:
+    if customer_id:
         try:
-            user_uuid = user_id if isinstance(user_id, uuid.UUID) else uuid.UUID(str(user_id))
+            customer_uuid = customer_id if isinstance(customer_id, uuid.UUID) else uuid.UUID(str(customer_id))
         except (TypeError, ValueError):
-            user_uuid = None
-        if user_uuid:
+            customer_uuid = None
+        if customer_uuid:
             result = await db.execute(
-                select(stripe_subscriptions)
-                .where(stripe_subscriptions.c.user_id == user_uuid)
-                .order_by(stripe_subscriptions.c.updated_at.desc())
-                .limit(1)
+                select(customer_subscriptions).where(customer_subscriptions.c.customer_id == customer_uuid)
             )
             row = result.first()
     entitled = _subscription_is_entitled(row)
@@ -259,7 +253,7 @@ async def _enforce_subscription_for_request(request: Request, db: AsyncSession, 
             status_code=402,
             detail={
                 "code": "subscription_required",
-                "message": "Choose or renew your subscription to continue using Smady.",
+                "message": "Choose or renew a company subscription to continue using Smady.",
             },
         )
 

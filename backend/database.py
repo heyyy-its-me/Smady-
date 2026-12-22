@@ -1,7 +1,7 @@
 import os
 import ssl
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
-from sqlalchemy import MetaData, URL, text
+from sqlalchemy import MetaData, text
 
 DB_HOST = os.environ['DB_HOST']
 DB_PORT = os.environ['DB_PORT']
@@ -14,14 +14,7 @@ DB_SSLMODE = os.environ.get('DB_SSLMODE', 'verify-full' if APP_ENV in {"producti
 if APP_ENV in {"production", "prod"} and DB_SSLMODE != "verify-full":
     raise RuntimeError("DB_SSLMODE must be verify-full in production")
 
-DATABASE_URL = URL.create(
-    "postgresql+asyncpg",
-    username=DB_USER,
-    password=DB_PASSWORD,
-    host=DB_HOST,
-    port=int(DB_PORT),
-    database=DB_NAME,
-)
+DATABASE_URL = f"postgresql+asyncpg://{DB_USER}:{DB_PASSWORD}@{DB_HOST}:{DB_PORT}/{DB_NAME}"
 
 connect_args = {"server_settings": {"search_path": f"public,{DB_SCHEMA}"}}
 if DB_SSLMODE == "verify-full":
@@ -66,21 +59,10 @@ async def init_db():
         await conn.execute(text(
             f'ALTER TABLE "{DB_SCHEMA}".stripe_subscriptions '
             'ADD COLUMN IF NOT EXISTS plan_id VARCHAR, '
-            'ADD COLUMN IF NOT EXISTS plan_key VARCHAR, '
-            'ADD COLUMN IF NOT EXISTS current_period_start TIMESTAMPTZ, '
-            'ADD COLUMN IF NOT EXISTS grace_period_ends_at TIMESTAMPTZ, '
-            'ADD COLUMN IF NOT EXISTS usage_limits JSONB, '
             'ADD COLUMN IF NOT EXISTS cancel_at_period_end BOOLEAN NOT NULL DEFAULT false, '
             'ADD COLUMN IF NOT EXISTS cancel_at TIMESTAMPTZ, '
             'ADD COLUMN IF NOT EXISTS canceled_at TIMESTAMPTZ, '
             'ADD COLUMN IF NOT EXISTS last_event_created BIGINT NOT NULL DEFAULT 0'
-        ))
-        await conn.execute(text(
-            f'ALTER TABLE "{DB_SCHEMA}".stripe_customers '
-            'ADD COLUMN IF NOT EXISTS trial_consumed BOOLEAN NOT NULL DEFAULT false, '
-            'ADD COLUMN IF NOT EXISTS trial_checkout_session_id VARCHAR, '
-            'ADD COLUMN IF NOT EXISTS trial_claimed_plan_key VARCHAR, '
-            'ADD COLUMN IF NOT EXISTS trial_claimed_until TIMESTAMPTZ'
         ))
         await conn.execute(text(
             f'ALTER TABLE "{DB_SCHEMA}".customer_subscriptions '

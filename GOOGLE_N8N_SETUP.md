@@ -218,12 +218,6 @@ Use the actual names of your trigger and Calendar HTTP Request nodes. The callba
 
 The token endpoint is protected by the same n8n callback secret used by existing callback routes and is scoped to the supplied Smady UUID. Never expose the callback secret or access token to browser/frontend code.
 
-### Outreach unsubscribe protection
-
-Configure `SMADY_UNSUBSCRIBE_SECRET` as an independently generated random secret (at least 64 characters) in both the backend runtime and n8n environment. The values must match and must not be placed in workflow JSON or frontend configuration. The outreach workflow signs an account-bound unsubscribe link, retains the existing n8n suppression lookup for historical opt-outs, and writes new suppressions to `POST /api/outreach/unsubscribe` before displaying confirmation. The backend stores a SHA-256 hash of the normalized recipient address scoped to the Smady user; the send-claim endpoint checks this record immediately before each Gmail send. The signed link carries the recipient address in its URL, so configure n8n, reverse-proxy, and hosting access logs to redact query strings and use a documented retention period. If the setting is absent or mismatched, link processing fails closed and the workflow must not be activated.
-
-The campaign checkbox is a timestamped account-owner attestation for all selected recipients, not proof collected from each recipient. Retain the underlying consent records separately. Import the updated workflow and complete mocked tests before enabling it; do not rely on an older active workflow to enforce backend suppressions.
-
 ## 4. Important workflow change
 
 Remove the currently hardcoded Gmail/Calendar credentials from workflows and do not use a shared service account for tenant mail. Pass the Smady `user_id` through each workflow and request the access token for that specific user. Confirm event ownership and sender identity in a test workflow before enabling production sends.
