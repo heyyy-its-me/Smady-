@@ -19,6 +19,7 @@ import Proposals from "@/pages/Proposals";
 import Reports from "@/pages/Reports";
 import Profile from "@/pages/Profile";
 import PrivacyPolicy from "@/pages/PrivacyPolicy";
+import ServicePolicies from "@/pages/ServicePolicies";
 import TermsOfService from "@/pages/TermsOfService";
 import ResetPassword from "@/pages/ResetPassword";
 import WhatWeOffer from "@/pages/WhatWeOffer";
@@ -45,6 +46,7 @@ function AnimatedRoutes() {
         <Route path="/what-we-offer" element={<PageTransition><WhatWeOffer /></PageTransition>} />
         <Route path="/pricing" element={<PageTransition><Pricing /></PageTransition>} />
         <Route path="/privacy" element={<PageTransition><PrivacyPolicy /></PageTransition>} />
+        <Route path="/policies" element={<PageTransition><ServicePolicies /></PageTransition>} />
         <Route path="/terms" element={<PageTransition><TermsOfService /></PageTransition>} />
         <Route path="/login" element={<PageTransition><Login /></PageTransition>} />
         <Route path="/signup" element={<PageTransition><Signup /></PageTransition>} />

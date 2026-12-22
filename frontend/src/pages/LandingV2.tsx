@@ -1188,7 +1188,7 @@ function Footer() {
     { title: "Platform", links: ["ICP Engine","Lead Sourcing","Outreach","Meetings","Proposals","Dashboard"] },
     { title: "Solutions", links: ["For Founders","For Sales Teams","For Agencies","For RevOps","Enterprise"] },
     { title: "Company", links: ["About","Blog","Careers","Press","Partners"] },
-    { title: "Support", links: ["Documentation","API Reference","Status","Contact","Privacy","Terms"] },
+    { title: "Support", links: ["Documentation","API Reference","Status","Contact","Privacy","Terms","Policies"] },
   ];
   return (
     <footer className="lv2-section-reveal relative z-10 border-t border-ink/5" style={{ background: "hsl(var(--card))" }}>
@@ -1217,8 +1217,8 @@ function Footer() {
               <ul className="space-y-2.5">
                 {c.links.map(l => (
                   <li key={l}>
-                    {l === "Privacy" || l === "Terms" ? (
-                      <Link to={l === "Privacy" ? "/privacy" : "/terms"} className="text-[13px] text-body transition-colors hover:text-ink">{l}</Link>
+                    {["Privacy", "Terms", "Policies"].includes(l) ? (
+                      <Link to={l === "Privacy" ? "/privacy" : l === "Terms" ? "/terms" : "/policies"} className="text-[13px] text-body transition-colors hover:text-ink">{l}</Link>
                     ) : (
                       <a href="#" className="text-[13px] text-body transition-colors hover:text-ink">{l}</a>
                     )}
