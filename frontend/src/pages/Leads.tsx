@@ -34,7 +34,7 @@ const roles = ["VP of Sales", "Head of Growth", "CRO", "Founder", "Director of M
 const companySizes = ["1-50", "50-200", "200-1000", "1000+"];
 const PAGE_SIZE = 25;
 
-const shimmerBar = "rounded-full bg-[linear-gradient(90deg,#FFE6D6_25%,#F9622C_50%,#FFE6D6_75%)] bg-[length:200%_100%] animate-shimmer";
+const shimmerBar = "rounded-full bg-[linear-gradient(90deg,hsl(var(--secondary))_25%,hsl(var(--ring)/.18)_50%,hsl(var(--secondary))_75%)] bg-[length:200%_100%] animate-shimmer";
 
 export default function Leads() {
   const {
@@ -423,7 +423,7 @@ export default function Leads() {
       )}
 
       <div ref={formRef} className="relative rounded-2xl border border-primary-100/70 bg-surface p-6 shadow-card lg:p-8" data-testid="leads-filter-form-card">
-        <div className="pointer-events-none absolute -right-16 -top-16 h-52 w-52 overflow-hidden rounded-full bg-gradient-to-br from-primary-200/40 to-accent/10 blur-3xl" aria-hidden />
+        <div className="pointer-events-none absolute -right-16 -top-16 h-52 w-52 overflow-hidden rounded-full bg-gradient-to-br from-primary-500/10 to-accent/10 blur-3xl" aria-hidden />
         <div className="relative">
           <span className="inline-flex items-center gap-2 rounded-full border border-primary-200/60 bg-primary-50 px-3 py-1 text-xs font-bold text-primary-600 shadow-sm">
             <Sparkles className="h-3 w-3" strokeWidth={2} />
@@ -539,7 +539,7 @@ export default function Leads() {
           </FormSection>
 
           <div
-            className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-primary-200/70 bg-gradient-to-r from-primary-50/80 via-white to-orange-50/60 p-4 shadow-soft"
+            className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-primary-500/20 bg-surface p-4 shadow-soft"
             data-testid="leads-search-summary"
           >
             <div className="flex flex-wrap items-center gap-2">

@@ -110,7 +110,7 @@ export default function ICPEngine() {
         <div>
             {/* Show form for creating new ICP */}
             <div className="relative overflow-hidden rounded-2xl border border-primary-100/70 bg-surface p-6 shadow-card lg:p-8" data-testid="icp-form-card">
-              <div className="pointer-events-none absolute -right-16 -top-16 h-52 w-52 rounded-full bg-gradient-to-br from-primary-200/40 to-accent/10 blur-3xl" aria-hidden />
+              <div className="pointer-events-none absolute -right-16 -top-16 h-52 w-52 rounded-full bg-gradient-to-br from-primary-500/10 to-accent/10 blur-3xl" aria-hidden />
               <div className="relative mb-6 flex items-center justify-between border-b border-border/80 pb-6">
                 <div>
                   <span className="inline-flex items-center gap-2 rounded-full border border-primary-200/60 bg-primary-50 px-3 py-1 text-xs font-bold text-primary-600 shadow-sm">
@@ -276,7 +276,7 @@ export default function ICPEngine() {
         {/* ── Right Column: History Picker & Preview or Results ── */}
         <div className="flex flex-col h-full">
           {/* History Picker Card */}
-          <div className="rounded-2xl border border-primary-100/70 bg-gradient-to-br from-primary-50/50 to-accent-50/30 p-6 mb-4 flex-shrink-0">
+          <div className="rounded-2xl border border-border bg-surface p-6 mb-4 flex-shrink-0">
             <div className="flex flex-col items-center justify-center gap-3 text-center">
               <div className="flex h-10 w-10 items-center justify-center rounded-full border border-primary-200/60 bg-primary-50">
                 <Clock className="h-5 w-5 text-primary-600" strokeWidth={1.5} />
@@ -297,7 +297,7 @@ export default function ICPEngine() {
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0 }}
-                className="relative overflow-hidden rounded-2xl border border-primary-400/30 bg-gradient-to-b from-primary-500 via-primary-600 to-ink p-6 text-white shadow-[0_12px_36px_-8px_rgba(249,98,44,0.35)]"
+                className="relative overflow-hidden rounded-2xl border border-primary-400/30 bg-gradient-to-b from-primary-500 via-primary-600 to-primary-900 p-6 text-white shadow-[0_12px_36px_-8px_rgba(249,98,44,0.35)]"
                 data-testid="icp-live-preview"
               >
                 <div className="pointer-events-none absolute -right-10 -top-10 h-40 w-40 rounded-full bg-white/10 blur-2xl motion-safe:animate-drift" aria-hidden />
@@ -346,10 +346,10 @@ export default function ICPEngine() {
                   <span className="animate-pulse">Analyzing your inputs…</span>
                 </div>
                 <div className="space-y-3">
-                  <div className="h-4 w-1/3 rounded-full bg-[linear-gradient(90deg,#FFE6D6_25%,#F9622C_50%,#FFE6D6_75%)] bg-[length:200%_100%] animate-shimmer" />
-                  <div className="h-3 w-full rounded-full bg-[linear-gradient(90deg,#FFE6D6_25%,#F9622C_50%,#FFE6D6_75%)] bg-[length:200%_100%] animate-shimmer" />
-                  <div className="h-3 w-5/6 rounded-full bg-[linear-gradient(90deg,#FFE6D6_25%,#F9622C_50%,#FFE6D6_75%)] bg-[length:200%_100%] animate-shimmer" />
-                  <div className="h-3 w-2/3 rounded-full bg-[linear-gradient(90deg,#FFE6D6_25%,#F9622C_50%,#FFE6D6_75%)] bg-[length:200%_100%] animate-shimmer" />
+                  <div className="h-4 w-1/3 rounded-full bg-[linear-gradient(90deg,hsl(var(--secondary))_25%,hsl(var(--ring)/.18)_50%,hsl(var(--secondary))_75%)] bg-[length:200%_100%] animate-shimmer" />
+                  <div className="h-3 w-full rounded-full bg-[linear-gradient(90deg,hsl(var(--secondary))_25%,hsl(var(--ring)/.18)_50%,hsl(var(--secondary))_75%)] bg-[length:200%_100%] animate-shimmer" />
+                  <div className="h-3 w-5/6 rounded-full bg-[linear-gradient(90deg,hsl(var(--secondary))_25%,hsl(var(--ring)/.18)_50%,hsl(var(--secondary))_75%)] bg-[length:200%_100%] animate-shimmer" />
+                  <div className="h-3 w-2/3 rounded-full bg-[linear-gradient(90deg,hsl(var(--secondary))_25%,hsl(var(--ring)/.18)_50%,hsl(var(--secondary))_75%)] bg-[length:200%_100%] animate-shimmer" />
                 </div>
               </motion.div>
             )}

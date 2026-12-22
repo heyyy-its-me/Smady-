@@ -57,20 +57,9 @@ export function AppPillNav() {
     <div className="sticky top-4 z-40 mx-auto max-w-7xl px-4" ref={containerRef}>
       <motion.header
         className={cn(
-          "flex items-center justify-between rounded-full backdrop-blur-2xl border px-5 transition-all",
+          "flex items-center justify-between rounded-full border border-border bg-surface px-5 shadow-nav transition-all",
           scrolled ? "py-2" : "py-3"
         )}
-        style={{
-          background: `linear-gradient(135deg, rgba(255, 255, 255, 0.25) 0%, rgba(255, 255, 255, 0.12) 100%)`,
-          backdropFilter: "blur(32px) saturate(200%)",
-          WebkitBackdropFilter: "blur(32px) saturate(200%)",
-          borderColor: "rgba(255, 255, 255, 0.5)",
-          boxShadow:
-            "0 8px 32px 0 rgba(0, 0, 0, 0.18)," +
-            "inset 0 1px 0 0 rgba(255, 255, 255, 0.8)," +
-            "inset 0 -1px 0 0 rgba(0, 0, 0, 0.1)," +
-            "0 0 0 1px rgba(255, 255, 255, 0.2)",
-        }}
         data-testid="app-pill-nav"
       >
         <Link to="/dashboard" className="flex items-center gap-2 pl-2">
@@ -87,23 +76,9 @@ export function AppPillNav() {
                 className={cn(
                   "rounded-full px-4 py-2 text-sm font-medium transition-all duration-300",
                   active
-                    ? "text-primary-500 relative font-semibold"
-                    : "text-body hover:text-ink hover:bg-white/10"
+                    ? "bg-primary-500/10 text-primary-700 font-semibold"
+                    : "text-body hover:text-ink hover:bg-secondary"
                 )}
-                style={
-                  active
-                    ? {
-                        background: `linear-gradient(135deg, rgba(249, 98, 44, 0.18) 0%, rgba(249, 98, 44, 0.08) 100%)`,
-                        boxShadow:
-                          "0 0 32px rgba(249, 98, 44, 0.4)," +
-                          "inset 0 0 24px rgba(249, 98, 44, 0.25)," +
-                          "inset 0 1px 2px rgba(255, 255, 255, 0.3)," +
-                          "inset 0 -1px 1px rgba(0, 0, 0, 0.15)",
-                        border: "1px solid rgba(249, 98, 44, 0.5)",
-                        backdropFilter: "blur(8px)",
-                      }
-                    : undefined
-                }
               >
                 {item.label}
               </Link>
@@ -112,7 +87,7 @@ export function AppPillNav() {
         </nav>
         <div className="flex items-center gap-2 pr-1">
           <div className="relative">
-            <button onClick={() => { setMailOpen(!mailOpen); setNotificationsOpen(false); }} className="relative rounded-full p-2 text-body hover:bg-white/10 transition-colors" data-testid="nav-mail-icon">
+            <button onClick={() => { setMailOpen(!mailOpen); setProfileOpen(false); setNotificationsOpen(false); }} className="relative rounded-full p-2 text-body hover:bg-secondary transition-colors" data-testid="nav-mail-icon">
               <Mail className="h-5 w-5" strokeWidth={1.5} />
               {pendingProposals.length > 0 && (
                 <span className="absolute -right-0.5 -top-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-primary-500 text-[10px] font-semibold text-white">{pendingProposals.length}</span>
@@ -124,20 +99,13 @@ export function AppPillNav() {
                   initial={{ opacity: 0, y: -8 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -8 }}
-                  className="absolute right-0 top-12 w-80 max-h-96 rounded-2xl backdrop-blur-sm border p-2 overflow-y-auto"
-                  style={{
-                    background: `rgba(255, 255, 255, 0.85)`,
-                    backdropFilter: "blur(8px)",
-                    WebkitBackdropFilter: "blur(8px)",
-                    borderColor: "rgba(249, 98, 44, 0.2)",
-                    boxShadow: "0 8px 32px rgba(0, 0, 0, 0.08)",
-                  }}
+                  className="absolute right-0 top-12 w-80 max-h-96 rounded-2xl border border-border bg-popover shadow-nav p-2 overflow-y-auto"
                   data-testid="nav-mail-dropdown"
                 >
                   <div className="px-3 py-2 text-xs font-semibold text-muted uppercase tracking-wider">Pending Proposals ({pendingProposals.length})</div>
                   {pendingProposals.length > 0 ? (
                     pendingProposals.map(p => (
-                      <div key={p.id} className="flex items-start gap-2 rounded-lg px-3 py-2 hover:bg-white/10 transition-colors text-sm">
+                      <div key={p.id} className="flex items-start gap-2 rounded-lg px-3 py-2 hover:bg-secondary transition-colors text-sm">
                         <FileText className="h-4 w-4 text-primary-500 mt-0.5 flex-shrink-0" />
                         <div className="flex-1 min-w-0">
                           <p className="font-medium text-ink truncate">{p.lead_name || "Proposal"}</p>
@@ -148,7 +116,7 @@ export function AppPillNav() {
                   ) : (
                     <div className="px-3 py-4 text-center text-sm text-muted">No pending proposals</div>
                   )}
-                  <Link to="/proposals" onClick={() => setMailOpen(false)} className="block w-full rounded-lg px-3 py-2 text-left text-sm text-primary-500 hover:bg-white/20 transition-colors font-medium mt-2 border-t border-white/10">
+                  <Link to="/proposals" onClick={() => setMailOpen(false)} className="block w-full rounded-lg px-3 py-2 text-left text-sm text-primary-500 hover:bg-secondary transition-colors font-medium mt-2 border-t border-border">
                     View All Proposals
                   </Link>
                 </motion.div>
@@ -156,7 +124,7 @@ export function AppPillNav() {
             </AnimatePresence>
           </div>
           <div className="relative">
-            <button onClick={() => { setNotificationsOpen(!notificationsOpen); setMailOpen(false); }} className="relative rounded-full p-2 text-body hover:bg-white/10 transition-colors" data-testid="nav-bell-icon">
+            <button onClick={() => { setNotificationsOpen(!notificationsOpen); setProfileOpen(false); setMailOpen(false); }} className="relative rounded-full p-2 text-body hover:bg-secondary transition-colors" data-testid="nav-bell-icon">
               <Bell className="h-5 w-5" strokeWidth={1.5} />
               {upcomingMeetings.length > 0 && (
                 <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-primary-500" />
@@ -168,20 +136,13 @@ export function AppPillNav() {
                   initial={{ opacity: 0, y: -8 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -8 }}
-                  className="absolute right-0 top-12 w-80 max-h-96 rounded-2xl backdrop-blur-sm border p-2 overflow-y-auto"
-                  style={{
-                    background: `rgba(255, 255, 255, 0.85)`,
-                    backdropFilter: "blur(8px)",
-                    WebkitBackdropFilter: "blur(8px)",
-                    borderColor: "rgba(249, 98, 44, 0.2)",
-                    boxShadow: "0 8px 32px rgba(0, 0, 0, 0.08)",
-                  }}
+                  className="absolute right-0 top-12 w-80 max-h-96 rounded-2xl border border-border bg-popover shadow-nav p-2 overflow-y-auto"
                   data-testid="nav-notifications-dropdown"
                 >
                   <div className="px-3 py-2 text-xs font-semibold text-muted uppercase tracking-wider">Upcoming Meetings ({upcomingMeetings.length})</div>
                   {upcomingMeetings.length > 0 ? (
                     upcomingMeetings.map(m => (
-                      <div key={m.id} className="flex items-start gap-2 rounded-lg px-3 py-2 hover:bg-white/10 transition-colors text-sm">
+                      <div key={m.id} className="flex items-start gap-2 rounded-lg px-3 py-2 hover:bg-secondary transition-colors text-sm">
                         <Calendar className="h-4 w-4 text-primary-500 mt-0.5 flex-shrink-0" />
                         <div className="flex-1 min-w-0">
                           <p className="font-medium text-ink truncate">{m.lead_name}</p>
@@ -192,7 +153,7 @@ export function AppPillNav() {
                   ) : (
                     <div className="px-3 py-4 text-center text-sm text-muted">No upcoming meetings</div>
                   )}
-                  <Link to="/meetings" onClick={() => setNotificationsOpen(false)} className="block w-full rounded-lg px-3 py-2 text-left text-sm text-primary-500 hover:bg-white/20 transition-colors font-medium mt-2 border-t border-white/10">
+                  <Link to="/meetings" onClick={() => setNotificationsOpen(false)} className="block w-full rounded-lg px-3 py-2 text-left text-sm text-primary-500 hover:bg-secondary transition-colors font-medium mt-2 border-t border-border">
                     View All Meetings
                   </Link>
                 </motion.div>
@@ -201,7 +162,7 @@ export function AppPillNav() {
           </div>
           <div className="hidden h-6 w-px bg-border/30 sm:block" />
           <div className="relative">
-            <button onClick={() => setProfileOpen((o) => !o)} data-testid="nav-profile-dropdown-toggle" className="flex items-center gap-2 rounded-full py-1 pl-1 pr-2 hover:bg-white/10 transition-colors">
+            <button aria-expanded={profileOpen} onClick={() => { setProfileOpen((o) => !o); setMailOpen(false); setNotificationsOpen(false); }} data-testid="nav-profile-dropdown-toggle" className="flex items-center gap-2 rounded-full py-1 pl-1 pr-2 hover:bg-secondary transition-colors">
               <AvatarInitial name={user?.name || "Alex Morgan"} size={32} />
               <span className="hidden text-sm font-medium text-ink sm:inline">{user?.name || "Alex Morgan"}</span>
               <ChevronDown className="h-4 w-4 text-muted" strokeWidth={1.5} />
@@ -212,25 +173,18 @@ export function AppPillNav() {
                   initial={{ opacity: 0, y: -8 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -8 }}
-                  className="absolute right-0 top-12 w-44 rounded-2xl backdrop-blur-sm border p-2"
-                  style={{
-                    background: `rgba(255, 255, 255, 0.85)`,
-                    backdropFilter: "blur(8px)",
-                    WebkitBackdropFilter: "blur(8px)",
-                    borderColor: "rgba(249, 98, 44, 0.2)",
-                    boxShadow: "0 8px 32px rgba(0, 0, 0, 0.08)",
-                  }}
+                  className="absolute right-0 top-12 w-44 rounded-2xl border border-border bg-popover shadow-nav p-2"
                   data-testid="nav-profile-dropdown-menu"
                 >
-                  <Link to="/profile" onClick={() => setProfileOpen(false)} className="block w-full rounded-lg px-3 py-2 text-left text-sm text-ink hover:bg-white/20 transition-colors" data-testid="nav-profile-link">Profile</Link>
-                  <button onClick={logout} data-testid="nav-logout-button" className="block w-full rounded-lg px-3 py-2 text-left text-sm text-danger hover:bg-white/20 transition-colors">
+                  <Link to="/profile" onClick={() => setProfileOpen(false)} className="block w-full rounded-lg px-3 py-2 text-left text-sm text-ink hover:bg-secondary transition-colors" data-testid="nav-profile-link">Profile</Link>
+                  <button onClick={logout} data-testid="nav-logout-button" className="block w-full rounded-lg px-3 py-2 text-left text-sm text-danger hover:bg-secondary transition-colors">
                     Logout
                   </button>
                 </motion.div>
               )}
             </AnimatePresence>
           </div>
-          <button className="rounded-full p-2 text-ink hover:bg-white/10 transition-colors lg:hidden" onClick={() => setMobileOpen((o) => !o)} data-testid="app-mobile-menu-toggle">
+          <button className="rounded-full p-2 text-ink hover:bg-secondary transition-colors lg:hidden" onClick={() => setMobileOpen((o) => !o)} data-testid="app-mobile-menu-toggle">
             {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </button>
         </div>
@@ -241,14 +195,7 @@ export function AppPillNav() {
             initial={{ opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: "auto" }}
             exit={{ opacity: 0, height: 0 }}
-            className="mt-2 overflow-hidden rounded-2xl backdrop-blur-sm border p-3 lg:hidden"
-            style={{
-              background: `rgba(255, 255, 255, 0.85)`,
-              backdropFilter: "blur(8px)",
-              WebkitBackdropFilter: "blur(8px)",
-              borderColor: "rgba(249, 98, 44, 0.2)",
-              boxShadow: "0 8px 32px rgba(0, 0, 0, 0.08)",
-            }}
+            className="mt-2 overflow-hidden rounded-2xl border border-border bg-popover shadow-nav p-3 lg:hidden"
           >
             {appNavItems.map((item) => (
               <Link
@@ -259,31 +206,19 @@ export function AppPillNav() {
                 className={cn(
                   "block rounded-lg px-3 py-2 text-sm font-medium transition-all duration-300",
                   location.pathname === item.path
-                    ? "text-primary-500 font-semibold"
+                    ? "bg-primary-500/10 text-primary-700 font-semibold"
                     : "text-body hover:text-ink"
                 )}
-                style={
-                  location.pathname === item.path
-                    ? {
-                        background: `linear-gradient(135deg, rgba(249, 98, 44, 0.15) 0%, rgba(249, 98, 44, 0.08) 100%)`,
-                        boxShadow:
-                          "0 0 24px rgba(249, 98, 44, 0.35)," +
-                          "inset 0 0 16px rgba(249, 98, 44, 0.2)," +
-                          "inset 0 1px 1px rgba(255, 255, 255, 0.2)",
-                        border: "1px solid rgba(249, 98, 44, 0.4)",
-                      }
-                    : undefined
-                }
               >
                 {item.label}
               </Link>
             ))}
-            <div className="my-2 border-t border-white/10" />
+            <div className="my-2 border-t border-border" />
             <Link
               to="/what-we-offer"
               onClick={() => setMobileOpen(false)}
               data-testid="mobile-nav-link-what-we-offer"
-              className="flex min-h-11 items-center rounded-lg px-3 py-2 text-sm font-medium text-body transition-colors hover:bg-white/10 hover:text-ink"
+              className="flex min-h-11 items-center rounded-lg px-3 py-2 text-sm font-medium text-body transition-colors hover:bg-secondary hover:text-ink"
             >
               What We Offer
             </Link>
@@ -291,7 +226,7 @@ export function AppPillNav() {
               to="/pricing"
               onClick={() => setMobileOpen(false)}
               data-testid="mobile-nav-link-pricing"
-              className="flex min-h-11 items-center rounded-lg px-3 py-2 text-sm font-medium text-body transition-colors hover:bg-white/10 hover:text-ink"
+              className="flex min-h-11 items-center rounded-lg px-3 py-2 text-sm font-medium text-body transition-colors hover:bg-secondary hover:text-ink"
             >
               Pricing
             </Link>

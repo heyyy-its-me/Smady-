@@ -102,8 +102,7 @@ export default function Outreach() {
       {/* Charts - Side by Side Compact */}
       <div className="mt-3 grid grid-cols-1 gap-3 lg:grid-cols-2">
         {/* Emails Sent Over Time */}
-        <div className="relative rounded-xl overflow-hidden shadow-card">
-          <div className="absolute inset-0 bg-gradient-to-br from-primary-50/80 to-primary-25/40" />
+        <div className="relative overflow-hidden rounded-xl border border-border bg-surface shadow-card">
           <div className="relative p-4">
             <div className="flex items-center gap-2 mb-3">
               <div className="p-1.5 rounded-lg bg-primary-100">
@@ -114,7 +113,7 @@ export default function Outreach() {
                 <p className="text-xs text-muted">Campaign email delivery trends</p>
               </div>
             </div>
-            <div className="bg-white/60 rounded-lg -mx-4 -mb-4 mx-4 mb-4">
+            <div className="rounded-lg bg-bg">
               <MultiLineChartCard 
                 title="" 
                 subtitle="" 
@@ -131,8 +130,7 @@ export default function Outreach() {
         </div>
         
         {/* Campaign Performance */}
-        <div className="relative rounded-xl overflow-hidden shadow-card">
-          <div className="absolute inset-0 bg-gradient-to-br from-emerald-50/80 to-emerald-25/40" />
+        <div className="relative overflow-hidden rounded-xl border border-border bg-surface shadow-card">
           <div className="relative p-4">
             <div className="flex items-center gap-2 mb-3">
               <div className="p-1.5 rounded-lg bg-emerald-100">
@@ -143,7 +141,7 @@ export default function Outreach() {
                 <p className="text-xs text-muted">Emails sent per campaign</p>
               </div>
             </div>
-            <div className="bg-white/60 rounded-lg -mx-4 -mb-4 mx-4 mb-4">
+            <div className="rounded-lg bg-bg">
               <BarChartCard 
                 title="" 
                 subtitle="" 
