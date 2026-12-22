@@ -460,11 +460,13 @@ async def reports_analytics(user: dict = Depends(get_current_user), db: AsyncSes
     # --- Proposal quality (from public.proposal_review_log) ---
     needs_review_r = await db.execute(
         select(func.count()).select_from(public_proposal_review_log).where(
+            public_proposal_review_log.c.user_id == user["id"],
             public_proposal_review_log.c.final_status.in_(["needs_review", "Needs Review"])
         )
     )
     after_revision_r = await db.execute(
         select(func.count()).select_from(public_proposal_review_log).where(
+            public_proposal_review_log.c.user_id == user["id"],
             public_proposal_review_log.c.final_status == "sent_after_revision"
         )
     )

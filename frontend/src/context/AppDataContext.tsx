@@ -405,10 +405,12 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
         requestId = data.request_id;
         setPendingLeadsRequestId(requestId);
       }
-      await smartPoll(`/leads/status/${requestId}`, onTimeout, signal);
-      window.clearTimeout(timer);
+      const result = await smartPoll(`/leads/status/${requestId}`, onTimeout, signal);
       if (signal.aborted) return;
       setPendingLeadsRequestId(null);
+      if (result.status !== "completed") {
+        throw new Error(result.error || result.message || `Lead generation ${result.status}.`);
+      }
       await refreshLeads();
       await refreshDashboard();
     } catch (e) {
