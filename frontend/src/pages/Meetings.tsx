@@ -133,7 +133,7 @@ export default function Meetings() {
                   <span className={`inline-flex items-center rounded-full px-2 py-1 text-xs font-semibold ${getStatusColor(m.status)}`}>
                     {m.status}
                   </span>
-                  {m.meeting_link && m.status === "Scheduled" && (
+                  {m.meeting_link && (m.status === "Scheduled" || m.status === "Confirmed") && (
                     <a href={m.meeting_link} target="_blank" rel="noreferrer" className="text-primary-500" data-testid={`join-meeting-${m.id}`}>
                       <ExternalLink className="h-4 w-4" strokeWidth={1.5} />
                     </a>
