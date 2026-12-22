@@ -37,9 +37,9 @@ own GitHub account. Everything below starts from that GitHub repo.
    | `N8N_PROPOSALS_WEBHOOK_URL` | (if/when you wire an n8n proposals workflow) |
    | `N8N_CALLBACK_SECRET` | Generate a new independent random secret of at least 64 characters; update it in every n8n callback node. |
    | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Credentials for your Google Cloud OAuth **Web application** client. |
-   | `GOOGLE_REDIRECT_URI` | `https://YOUR-FRONTEND-DOMAIN/api/auth/google/callback` (must match the Google OAuth client exactly). |
+   | `GOOGLE_REDIRECT_URI` | `https://smadyai.com/api/auth/google/callback` (must match the Google OAuth client exactly). |
    | `GOOGLE_TOKEN_ENCRYPTION_KEY` | A Fernet key generated with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`; keep it stable and secret. |
-   | `PUBLIC_FRONTEND_URL` | The deployed frontend origin, e.g. `https://smady.vercel.app` (used in reset links). |
+   | `PUBLIC_FRONTEND_URL` | `https://smadyai.com` (used in reset links and as the canonical production frontend origin). |
    | `MAILJET_API_KEY` / `MAILJET_API_SECRET` | Mailjet API credentials for transactional password-reset emails; store as Render secrets and rotate the credentials previously pasted into chat. |
    | `MAILJET_FROM_EMAIL` | Sender address verified in your Mailjet account. |
    | `MAILJET_FROM_NAME` | Optional display name; defaults to `Smady`. |
