@@ -355,6 +355,7 @@
       "parameters": {
         "httpMethod": "POST",
         "path": "2e460161-9738-4b81-8d65-44780979541a",
+        "authentication": "headerAuth",
         "options": {}
       },
       "type": "n8n-nodes-base.webhook",

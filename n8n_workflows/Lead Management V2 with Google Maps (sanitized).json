@@ -77,6 +77,7 @@
       "parameters": {
         "httpMethod": "POST",
         "path": "lead-management-V2",
+        "authentication": "headerAuth",
         "options": {}
       },
       "type": "n8n-nodes-base.webhook",
@@ -392,16 +393,10 @@
     {
       "parameters": {
         "url": "=https://api.apify.com/v2/actor-runs/{{ $('Store Run ID (City)').item.json.run_id }}/dataset/items",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            {
-              "name": "Authorization",
-              "value": "Bearer REPLACE_WITH_APIFY_TOKEN"
-            }
-          ]
-        },
-        "options": {}
+        "sendHeaders": false,
+        "options": {},
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth"
       },
       "id": "e1ce0451-9dc4-46cd-bb82-35213b286916",
       "name": "Get Leads Results (City)",
@@ -494,16 +489,10 @@
     {
       "parameters": {
         "url": "=https://api.apify.com/v2/actor-runs/{{ $('Store Run ID (City)').item.json.run_id }}",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            {
-              "name": "Authorization",
-              "value": "Bearer REPLACE_WITH_APIFY_TOKEN"
-            }
-          ]
-        },
-        "options": {}
+        "sendHeaders": false,
+        "options": {},
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth"
       },
       "id": "828f2e1b-fb41-41cb-af0d-1d82bf020fab",
       "name": "Check Run Status (City)",
@@ -567,17 +556,15 @@
             {
               "name": "Content-Type",
               "value": "application/json"
-            },
-            {
-              "name": "Authorization",
-              "value": "Bearer REPLACE_WITH_APIFY_TOKEN"
             }
           ]
         },
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify($json.pipelineInput) }}",
-        "options": {}
+        "options": {},
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth"
       },
       "id": "85414d9b-eb1c-47a5-8479-f0885387478c",
       "name": "Start Leads Finder (City)",
@@ -769,7 +756,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "const lead = $('Format Lead Data').item.json;\n\nlet webhookData = {};\ntry {\n  webhookData = $('Webhook old').first().json || {};\n} catch(e) {\n  webhookData = {};\n}\n\nconst analysis     = webhookData.analysis     || {};\nconst primaryIcp   = webhookData.primary_icp  || {};\nconst buyerPersona = webhookData.buyer_persona || {};\nconst gtmStrategy  = webhookData.gtm_strategy  || {};\n\nconst painPoints = Array.isArray(buyerPersona.pain_points) && buyerPersona.pain_points.length > 0\n  ? buyerPersona.pain_points.join(', ')\n  : (analysis.buyer_pain || 'Scaling sales operations efficiently');\n\nreturn {\n  \"Lead ID\":              lead[\"Lead ID\"],\n  \"Company Name\":         lead[\"Company Name\"],\n  \"Industry\":             lead[\"Industry\"],\n  \"Company Size\":         lead[\"Company Size\"],\n  \"Location\":             lead[\"Location\"],\n  \"Country\":              lead[\"Country\"] || lead.country || '',\n  \"Contact Name\":         lead[\"Contact Name\"],\n  \"Designation\":          lead[\"Designation\"],\n  \"Website\":              lead[\"Website\"],\n  \"Email\":                lead[\"Email\"],\n  \"LinkedIn\":             lead[\"LinkedIn\"],\n  \"Lead Source\":          lead[\"Lead Source\"],\n  \"ICP Match\":            lead[\"ICP Match\"],\n  \"Qualification Status\": lead[\"Qualification Status\"],\n  \"lead_id\":              lead.lead_id,\n  \"request_id\":           lead.request_id,\n  \"Lead Score\":           lead[\"Lead Score\"],\n  \"Priority\":             lead[\"Priority\"],\n  \"AI Insight\":           lead[\"AI Insight\"] || '',\n  \"Phone\":                lead[\"Phone\"]               || lead.phone               || '',\n  \"Employees\":            lead[\"Employees\"]           || lead.employees           || '',\n  \"Annual Revenue\":       lead[\"Annual Revenue\"]      || lead.annual_revenue      || '',\n  \"Total Funding\":        lead[\"Total Funding\"]       || lead.total_funding       || '',\n  \"Founded Year\":         lead[\"Founded Year\"]        || lead.founded_year        || '',\n  \"Funding Stage\":        lead[\"Funding Stage\"]       || lead.funding_stage       || '',\n  \"Company LinkedIn\":     lead[\"Company LinkedIn\"]    || lead.company_linkedin    || '',\n  \"Specialties\":          lead[\"Specialties\"]         || lead.specialties         || '',\n  \"Technologies\":         lead[\"Technologies\"]        || lead.technologies        || '',\n  \"Company Description\":  lead[\"Company Description\"] || lead.company_description || '',\n  \"personalization_hook\": lead[\"personalization_hook\"] || lead.personalization_hook || '',\n  \"recommended_action\":   lead[\"recommended_action\"]  || lead.recommended_action  || '',\n  \"icp_tier\":             lead[\"icp_tier\"]            || lead.icp_tier            || '',\n  \"pain_points_matched\":  lead[\"pain_points_matched\"] || lead.pain_points_matched || '',\n  \"seniority\":            lead.seniority              || '',\n  \"product_name\":         analysis.product_name || 'Our Product',\n  \"company_name\":         analysis.company_name || 'Our Company',\n  \"positioning\":          analysis.positioning  || '',\n  \"pain_points\":          painPoints,\n  \"target_market\":        primaryIcp.icp        || 'B2B companies looking to scale',\n  \"decision_makers\":      buyerPersona.role     || 'Sales Director',\n  \"target_locations\":     Array.isArray(gtmStrategy.target_countries)\n                            ? gtmStrategy.target_countries.join(', ')\n                            : ''\n};"
+        "jsCode": "const lead = $('Format Lead Data').item.json;\n\nlet webhookData = {};\ntry {\n  webhookData = $('Webhook').first().json || {};\n  if (webhookData.body && typeof webhookData.body === 'object') {\n    webhookData = webhookData.body;\n  }\n} catch(e) {\n  webhookData = {};\n}\n\nconst analysis     = webhookData.analysis     || {};\nconst primaryIcp   = webhookData.primary_icp  || {};\nconst buyerPersona = webhookData.buyer_persona || {};\nconst gtmStrategy  = webhookData.gtm_strategy  || {};\n\nconst painPoints = Array.isArray(buyerPersona.pain_points) && buyerPersona.pain_points.length > 0\n  ? buyerPersona.pain_points.join(', ')\n  : (analysis.buyer_pain || 'Scaling sales operations efficiently');\n\nreturn {\n  \"Lead ID\":              lead[\"Lead ID\"],\n  \"Company Name\":         lead[\"Company Name\"],\n  \"Industry\":             lead[\"Industry\"],\n  \"Company Size\":         lead[\"Company Size\"],\n  \"Location\":             lead[\"Location\"],\n  \"Country\":              lead[\"Country\"] || lead.country || '',\n  \"Contact Name\":         lead[\"Contact Name\"],\n  \"Designation\":          lead[\"Designation\"],\n  \"Website\":              lead[\"Website\"],\n  \"Email\":                lead[\"Email\"],\n  \"LinkedIn\":             lead[\"LinkedIn\"],\n  \"Lead Source\":          lead[\"Lead Source\"],\n  \"ICP Match\":            lead[\"ICP Match\"],\n  \"Qualification Status\": lead[\"Qualification Status\"],\n  \"lead_id\":              lead.lead_id,\n  \"request_id\":           lead.request_id,\n  \"Lead Score\":           lead[\"Lead Score\"],\n  \"Priority\":             lead[\"Priority\"],\n  \"AI Insight\":           lead[\"AI Insight\"] || '',\n  \"Phone\":                lead[\"Phone\"]               || lead.phone               || '',\n  \"Employees\":            lead[\"Employees\"]           || lead.employees           || '',\n  \"Annual Revenue\":       lead[\"Annual Revenue\"]      || lead.annual_revenue      || '',\n  \"Total Funding\":        lead[\"Total Funding\"]       || lead.total_funding       || '',\n  \"Founded Year\":         lead[\"Founded Year\"]        || lead.founded_year        || '',\n  \"Funding Stage\":        lead[\"Funding Stage\"]       || lead.funding_stage       || '',\n  \"Company LinkedIn\":     lead[\"Company LinkedIn\"]    || lead.company_linkedin    || '',\n  \"Specialties\":          lead[\"Specialties\"]         || lead.specialties         || '',\n  \"Technologies\":         lead[\"Technologies\"]        || lead.technologies        || '',\n  \"Company Description\":  lead[\"Company Description\"] || lead.company_description || '',\n  \"personalization_hook\": lead[\"personalization_hook\"] || lead.personalization_hook || '',\n  \"recommended_action\":   lead[\"recommended_action\"]  || lead.recommended_action  || '',\n  \"icp_tier\":             lead[\"icp_tier\"]            || lead.icp_tier            || '',\n  \"pain_points_matched\":  lead[\"pain_points_matched\"] || lead.pain_points_matched || '',\n  \"seniority\":            lead.seniority              || '',\n  \"product_name\":         analysis.product_name || 'Our Product',\n  \"company_name\":         analysis.company_name || 'Our Company',\n  \"positioning\":          analysis.positioning  || '',\n  \"pain_points\":          painPoints,\n  \"target_market\":        primaryIcp.icp        || 'B2B companies looking to scale',\n  \"decision_makers\":      buyerPersona.role     || 'Sales Director',\n  \"target_locations\":     Array.isArray(gtmStrategy.target_countries)\n                            ? gtmStrategy.target_countries.join(', ')\n                            : ''\n};"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -1027,16 +1014,10 @@
     {
       "parameters": {
         "url": "=https://api.apify.com/v2/actor-runs/{{ $('Store Run ID').item.json.run_id }}/dataset/items",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            {
-              "name": "Authorization",
-              "value": "Bearer REPLACE_WITH_APIFY_TOKEN"
-            }
-          ]
-        },
-        "options": {}
+        "sendHeaders": false,
+        "options": {},
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth"
       },
       "id": "33691a55-a5d3-4b5e-a88a-39f65c3ffeb3",
       "name": "Get Leads Results",
@@ -1129,16 +1110,10 @@
     {
       "parameters": {
         "url": "=https://api.apify.com/v2/actor-runs/{{ $('Store Run ID').item.json.run_id }}",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            {
-              "name": "Authorization",
-              "value": "Bearer REPLACE_WITH_APIFY_TOKEN"
-            }
-          ]
-        },
-        "options": {}
+        "sendHeaders": false,
+        "options": {},
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth"
       },
       "id": "bf4c5cf3-2508-407d-a1e1-62dd2ded5427",
       "name": "Check Run Status",
@@ -1202,17 +1177,15 @@
             {
               "name": "Content-Type",
               "value": "application/json"
-            },
-            {
-              "name": "Authorization",
-              "value": "Bearer REPLACE_WITH_APIFY_TOKEN"
             }
           ]
         },
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify($json.codeCrafterInput) }}",
-        "options": {}
+        "options": {},
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth"
       },
       "id": "517b1771-4a71-48c7-a6e8-2a39c51ebefb",
       "name": "Start Leads Finder",
@@ -1249,7 +1222,7 @@
             },
             {
               "name": "X-Callback-Secret",
-              "value": "REPLACE_WITH_SMADY_CALLBACK_SECRET"
+              "value": "={{ $env.SMADY_N8N_CALLBACK_SECRET }}"
             }
           ]
         },
@@ -1442,10 +1415,7 @@
         "url": "=https://api.apify.com/v2/actor-runs/{{ $('GMaps Store Run ID').first().json.run_id }}",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpBearerAuth",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": []
-        },
+        "sendHeaders": false,
         "options": {}
       },
       "type": "n8n-nodes-base.httpRequest",
@@ -1510,10 +1480,7 @@
         "url": "=https://api.apify.com/v2/actor-runs/{{ $('GMaps Store Run ID').first().json.run_id }}/dataset/items?clean=true",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpBearerAuth",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": []
-        },
+        "sendHeaders": false,
         "options": {}
       },
       "type": "n8n-nodes-base.httpRequest",
@@ -1671,7 +1638,7 @@
             },
             {
               "name": "X-Callback-Secret",
-              "value": "REPLACE_WITH_SMADY_CALLBACK_SECRET"
+              "value": "={{ $env.SMADY_N8N_CALLBACK_SECRET }}"
             }
           ]
         },

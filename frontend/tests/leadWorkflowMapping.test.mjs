@@ -86,3 +86,34 @@ test('Google Maps input uses country-qualified selected city searches and schema
   assert.equal(prepared.json.request_id, sample.body.request_id);
   assert.equal(prepared.json.user_id, sample.body.user_id);
 });
+
+test('outreach payload carries analysis context from the current webhook body', () => {
+  const lead = { 'Lead ID': 'lead-1', 'Company Name': 'Acme', request_id: 'request-1' };
+  const webhook = {
+    body: {
+      analysis: {
+        product_name: 'Smady',
+        company_name: 'Acme Labs',
+        positioning: 'Sales operations automation',
+        buyer_pain: 'Manual prospecting',
+      },
+      primary_icp: { icp: 'B2B SaaS companies' },
+      buyer_persona: { pain_points: ['Slow lead research'], role: ['VP Sales'] },
+      gtm_strategy: { target_countries: ['India', 'Canada'] },
+    },
+  };
+  const buildPayload = workflow.nodes.find((node) => node.name === 'Build Outreach Payload');
+  const result = new Function('$', buildPayload.parameters.jsCode)((name) => {
+    if (name === 'Format Lead Data') return { item: { json: lead } };
+    if (name === 'Webhook') return { first: () => ({ json: webhook }) };
+    throw new Error(`Unexpected workflow node reference: ${name}`);
+  });
+
+  assert.equal(result.product_name, 'Smady');
+  assert.equal(result.company_name, 'Acme Labs');
+  assert.equal(result.positioning, 'Sales operations automation');
+  assert.equal(result.target_market, 'B2B SaaS companies');
+  assert.equal(result.pain_points, 'Slow lead research');
+  assert.deepEqual(result.decision_makers, ['VP Sales']);
+  assert.equal(result.target_locations, 'India, Canada');
+});
