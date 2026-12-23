@@ -3,7 +3,6 @@ import type { ReactNode } from "react";
 import {
   ArrowRight,
   BadgeCheck,
-  Building2,
   BriefcaseBusiness,
   Code2,
   Factory,
@@ -28,7 +27,6 @@ const businessIndustries = [
   { name: "Healthcare Organisations", icon: HeartPulse },
   { name: "Education & Training", icon: GraduationCap },
   { name: "Hospitality & Food Businesses", icon: Utensils },
-  { name: "Real Estate Businesses", icon: Building2 },
 ];
 
 function Eyebrow({ children }: { children: ReactNode }) {
@@ -95,12 +93,12 @@ export default function WhatWeOffer() {
           <div className="mt-6 grid gap-5 rounded-2xl border border-orange-400/20 bg-gradient-to-br from-[#17100a] via-[#101011] to-[hsl(var(--card))] p-5 sm:grid-cols-[1fr_auto] sm:items-center sm:p-7">
             <div>
               <div className="flex items-center gap-3">
-                <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-ink/10 bg-ink/[0.05] text-orange-400"><Building2 size={21} /></span>
-                <div><p className="text-xs font-semibold uppercase tracking-wide text-orange-400">Consumer focus</p><h3 className="text-xl font-semibold text-ink">Residential Real Estate</h3></div>
+                <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-ink/10 bg-ink/[0.05] text-orange-400"><Sparkles size={21} /></span>
+                <div><p className="text-xs font-semibold uppercase tracking-wide text-orange-400">Consumer focus</p><h3 className="text-xl font-semibold text-ink">Consumer Audiences</h3></div>
               </div>
-              <p className="mt-4 max-w-2xl text-sm leading-6 text-body">Smady is expanding its consumer lead-generation capabilities with a dedicated focus on residential real estate, helping identify potential buyers, sellers and renters.</p>
+              <p className="mt-4 max-w-2xl text-sm leading-6 text-body">Smady is expanding its consumer lead-generation capabilities to help businesses reach relevant individual customers.</p>
               <div className="mt-4 flex flex-wrap gap-2">
-                {["Residential Property Buyers", "Property Sellers", "Renters"].map((item) => <span key={item} className="rounded-full border border-ink/10 bg-ink/[0.04] px-3 py-1.5 text-xs font-medium text-body">{item}</span>)}
+                {["Consumer Audiences", "Customer Interests", "Target Locations"].map((item) => <span key={item} className="rounded-full border border-ink/10 bg-ink/[0.04] px-3 py-1.5 text-xs font-medium text-body">{item}</span>)}
               </div>
             </div>
             <div className="rounded-xl border border-ink/10 bg-[hsl(var(--card))] p-4 sm:min-w-48">
@@ -116,8 +114,8 @@ export default function WhatWeOffer() {
             <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-ink/10 bg-ink/[0.05] text-orange-400"><MapPin size={21} /></span>
             <div>
               <span className="inline-flex rounded-full border border-orange-400/20 bg-orange-400/10 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-orange-300">Coming in Our Next Update</span>
-              <h2 id="maps-heading" className="mt-2 text-lg font-semibold text-ink">Google Maps Integration</h2>
-              <p className="mt-1 max-w-3xl text-sm leading-6 text-body">We are expanding Smady’s existing local business discovery through Google Maps, helping businesses discover relevant local companies and service providers. The current Leads workflow already offers Google Maps sourcing; this update will expand that capability.</p>
+              <h2 id="maps-heading" className="mt-2 text-lg font-semibold text-ink">Google Ads Integration</h2>
+              <p className="mt-1 max-w-3xl text-sm leading-6 text-body">We are expanding Smady’s integrations with Google Ads to help businesses reach relevant consumer audiences through their advertising campaigns.</p>
             </div>
           </div>
           <Link to="/leads" className="mt-5 inline-flex shrink-0 items-center gap-2 text-sm font-semibold text-orange-300 hover:underline sm:mt-0">Explore lead sourcing <ArrowRight size={16} /></Link>
