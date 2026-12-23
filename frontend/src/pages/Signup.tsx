@@ -187,19 +187,19 @@ export default function Signup() {
       </div>
       <div className="grid grid-cols-2 gap-3">
         {["Google","Microsoft"].map(p => (
-          <button key={p} type="button" disabled={p === "Google" && (!terms || !googleDisclosureAccepted)} onClick={() => p === "Google" && terms && googleDisclosureAccepted && window.location.assign("/api/auth/google/start?intent=login&return_to=%2Fsignup")} className="h-10 rounded-xl text-[13px] font-medium disabled:cursor-not-allowed" style={{ background: "rgba(255,255,255,0.05)", color: "rgba(255,255,255,0.5)", border: "1px solid rgba(255,255,255,0.08)" }} data-testid={`signup-${p.toLowerCase()}-button`}>
+          <button key={p} type="button" disabled={p === "Google" && (!terms || !googleDisclosureAccepted)} onClick={() => p === "Google" && terms && googleDisclosureAccepted && window.location.assign("/api/auth/google/start?intent=login&return_to=%2Fsignup")} className="h-10 rounded-xl text-[13px] font-medium disabled:cursor-not-allowed disabled:opacity-50" style={{ background: "rgba(255,255,255,0.05)", color: "rgba(255,255,255,0.5)", border: "1px solid rgba(255,255,255,0.08)" }} data-testid={`signup-${p.toLowerCase()}-button`}>
             {p}
           </button>
         ))}
       </div>
-      <div className="mt-2 text-center text-[11px] leading-relaxed" style={{ color: "rgba(255,255,255,0.35)" }}>
+      <div className="mt-3 rounded-xl border border-orange-500/20 bg-orange-500/5 p-3 text-xs leading-relaxed" style={{ color: "rgba(255,255,255,0.68)" }}>
         <p>Choosing Google asks Google to share your profile and grant Smady Gmail and Calendar access. The Gmail permission allows reading, composing, sending, changing message labels, and moving messages to or from Trash; it does not allow immediate permanent deletion that bypasses Trash. Smady workflows do not change labels or move messages to or from Trash. The Calendar permission allows viewing, creating, and changing events, and also permits calendar sharing and deletion; Smady workflows do not use those extra calendar capabilities. Tokens are encrypted, and short-lived access tokens go to n8n only for actions you request. Use email and password if you do not want these Google permissions; you can connect Google later from Profile.</p>
-        <label className="mt-2 flex cursor-pointer items-start gap-2 text-left">
+        <label className="mt-2 flex cursor-pointer items-start gap-2">
           <input type="checkbox" checked={googleDisclosureAccepted} onChange={event => setGoogleDisclosureAccepted(event.target.checked)} className="mt-0.5 accent-orange-500" data-testid="signup-google-disclosure-checkbox" />
           <span>I understand and agree to the Google access described above before continuing.</span>
         </label>
         <p className="mt-1.5 text-center"><Link to="/privacy" className="underline">Privacy Policy</Link> · <Link to="/terms" className="underline">Terms of Service</Link></p>
-        {!terms && <p className="mt-1 text-center" style={{ color: "rgba(255,255,255,0.35)" }}>Agree to the Terms and Privacy Policy above to continue with Google.</p>}
+        {!terms && <p className="mt-1 text-center text-orange-200/80">Agree to the Terms and Privacy Policy above to continue with Google.</p>}
       </div>
       <p className="mt-5 text-center text-[13px]" style={{ color: "rgba(255,255,255,0.35)" }}>
         Already have an account?{" "}
