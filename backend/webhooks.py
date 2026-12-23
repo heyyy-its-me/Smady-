@@ -44,12 +44,25 @@ async def trigger_webhook(kind: str, payload: dict) -> bool:
                 headers = {
                     "Idempotency-Key": f"manual-meeting:{payload['user_id']}:{payload['meeting_id']}"
                 }
-                resp = await client.post(url, json=payload, headers=headers)
+                username = os.environ.get("N8N_MANUAL_MEETINGS_BASIC_AUTH_USER", "")
+                password = os.environ.get("N8N_MANUAL_MEETINGS_BASIC_AUTH_PASSWORD", "")
+                if username or password:
+                    if not username or not password:
+                        logger.error("Manual meeting webhook Basic Auth requires both username and password")
+                        return False
+                    resp = await client.post(
+                        url, json=payload, headers=headers,
+                        auth=httpx.BasicAuth(username, password),
+                    )
+                else:
+                    resp = await client.post(url, json=payload, headers=headers)
             else:
                 resp = await client.post(url, json=payload)
             if resp.status_code >= 400:
                 if kind == "manual_meetings":
                     logger.error("n8n webhook '%s' returned HTTP %s", kind, resp.status_code)
+                    if resp.status_code in {401, 403}:
+                        logger.error("Manual meeting webhook authentication rejected; check its n8n authentication settings and backend credentials")
                 else:
                     logger.error(f"n8n webhook '{kind}' returned {resp.status_code}: {resp.text[:200]}")
                 return False
