@@ -1,11 +1,11 @@
 import { LegalPageLayout } from "@/pages/LegalPageLayout";
 
 export default function TermsOfService() {
-  const operatorName = import.meta.env.VITE_LEGAL_OPERATOR_NAME?.trim() || "Smady";
+  const operatorName = import.meta.env.VITE_LEGAL_OPERATOR_NAME?.trim() || "Smadlytics Inc";
 
   return (
-    <LegalPageLayout title="Terms of Service">
-      <p>These Terms govern your use of the Smady website and application. By creating an account or using the service, you agree to these Terms. If you do not agree, do not use Smady. The legal operator must complete the operator details and obtain legal review before public launch.</p>
+    <LegalPageLayout title="Terms and Conditions">
+      <p>These Terms govern your use of the Smady website and application. By creating an account or using the service, you agree to these Terms. If you do not agree, do not use Smady. If you accept these Terms for an organization, you confirm that you have authority to bind it.</p>
 
       <section>
         <h2>1. The service</h2>
@@ -14,12 +14,12 @@ export default function TermsOfService() {
 
       <section>
         <h2>2. Accounts and security</h2>
-        <p>You must provide accurate account information, keep your credentials secure, and promptly notify the operator of suspected unauthorized use. You are responsible for activity performed through your account. Choosing Google on Login/Signup asks for Gmail and Calendar permissions in the same authorization flow. If you use email and password, you can choose to connect Google later in Profile. If Google completes sign-in without returning Gmail/Calendar permissions, you can still use Profile to connect them later; canceling the Google authorization stops that sign-in attempt.</p>
+        <p>You must provide accurate account information, keep your credentials secure, and promptly notify the operator of suspected unauthorized use. You are responsible for activity performed through your account. Signing in with Google uses identity permissions. Gmail and Calendar access requires a separate authorization from Profile.</p>
       </section>
 
       <section>
         <h2>3. Google and other connected services</h2>
-        <p>If you authorize Google during Login/Signup or later in Profile, you authorize Smady to use the Gmail permission shown in Google's consent screen to read, compose, and send email, change message labels, and move messages to or from Trash; it does not allow immediate permanent deletion that bypasses Trash. Smady workflows do not change labels or move messages to or from Trash. The Calendar permission allows Smady to read, create, and modify calendar events for the features you invoke, and also allows calendar sharing and permanent deletion; Smady workflows do not use those capabilities. Calendar actions may include attendees and Google Meet conference data. You can disconnect Google from Profile or revoke access in your Google Account. Google services remain subject to Google's terms and availability.</p>
+        <p>If you authorize Google from Profile, you authorize Smady to use the full Gmail and Calendar scopes shown in Google's consent screen to read and send email and read, create, and modify calendar events for the features you invoke. Google also grants the technical ability to permanently delete Gmail messages and calendars and share calendars; Smady workflows do not use those capabilities. Calendar actions may include attendees and Google Meet conference data. You can disconnect Google from Profile or revoke access in your Google Account. Google services remain subject to Google's terms and availability.</p>
         <p>Some actions are carried out by configured automation providers, including n8n. You instruct Smady to transmit the minimum information necessary to the selected service to complete your requested workflow. Workflow execution can fail, be delayed, or be retried; review status in Smady and avoid duplicate sends/events if a workflow reports an uncertain outcome.</p>
       </section>
 
@@ -36,7 +36,7 @@ export default function TermsOfService() {
 
       <section>
         <h2>6. Plans, availability, and changes</h2>
-        <p>Paid plans are offered for one month at $19.90 per user, six months at $99.90 per user, or twelve months at $149.99 per user. Prices are in USD. A subscription belongs to a company workspace, and users attached to that workspace share its plan and usage allowances. Subscriptions renew for the selected term until canceled. You can cancel through Stripe; access continues through the paid period end. If payment fails or a subscription expires, access may be restricted after any approved grace period. Usage allowances will be shown once finalized. The service depends on networks and third-party APIs, so availability and delivery are not guaranteed. Google may reject, limit, or revoke access to its APIs independently of Smady.</p>
+        <p>Paid plans are offered for one month at $19.90 per user, six months at $99.90 per user, or twelve months at $149.99 per user. Prices are in USD. A subscription belongs to a company workspace, and users attached to that workspace share its plan and usage allowances. Subscriptions renew for the selected term until canceled. You can cancel through Stripe; access continues through the paid period end. If payment fails or a subscription expires, access may be restricted after any approved grace period. Check the price, billing interval, taxes, and any applicable usage limits shown at checkout before authorizing payment. See the <a href="/policies#billing">billing and cancellation policy</a> for what to do if you need to cancel or dispute a charge. The service depends on networks and third-party APIs, so availability and delivery are not guaranteed. Google may reject, limit, or revoke access to its APIs independently of Smady.</p>
       </section>
 
       <section>
@@ -47,12 +47,13 @@ export default function TermsOfService() {
       <section>
         <h2>8. Disclaimers and liability</h2>
         <p>To the extent permitted by law, Smady is provided “as is” and “as available.” The operator does not warrant that AI-assisted research, lead data, message delivery, meeting availability, or third-party integrations will be accurate, uninterrupted, or fit for a particular purpose. You are responsible for reviewing recipients, content, and meeting details before a workflow sends or schedules them.</p>
-        <p>Nothing in these Terms excludes rights or remedies that cannot lawfully be excluded. Any limitations of liability, governing law, dispute process, and statutory consumer terms must be completed by the legal operator with counsel before production publication; they are intentionally not invented here.</p>
+        <p>Nothing in these Terms excludes rights or remedies that cannot lawfully be excluded. If you have a concern about your account or a charge, contact us so we can investigate. You retain any rights to seek help from a regulator or pursue remedies available under applicable law.</p>
       </section>
 
       <section>
-        <h2>9. Operator details to complete</h2>
-        <p>The codebase does not identify the responsible legal entity, registered address, governing jurisdiction, or monitored support contact. Before publishing, configure <code>VITE_LEGAL_OPERATOR_NAME</code> and <code>VITE_PRIVACY_CONTACT_EMAIL</code>, fill in the operator's legal details and jurisdiction-specific clauses, and obtain qualified legal review.</p>
+        <h2>9. Intellectual property and changes to these Terms</h2>
+        <p>These Terms give you a limited right to use Smady for your business while your account is active. Smady and its licensors retain rights to the service, software, and branding. Third-party materials remain subject to their owners’ rights.</p>
+        <p>We may update these Terms as the service or legal requirements change. We will give any notice required by law. Review the updated Terms before continuing to use the service.</p>
       </section>
     </LegalPageLayout>
   );
