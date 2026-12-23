@@ -93,20 +93,20 @@ export default function Signup() {
             <div
               className="flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-bold transition-all"
               style={{
-                background: i <= currentStep ? "linear-gradient(135deg,#f97316,#ea580c)" : "hsl(var(--foreground) / 0.07)",
-                color: i <= currentStep ? "#fff" : "hsl(var(--body))",
+                background: i <= currentStep ? "linear-gradient(135deg,#f97316,#ea580c)" : "rgba(255,255,255,0.07)",
+                color: i <= currentStep ? "#fff" : "rgba(255,255,255,0.3)",
               }}
             >
               {i < currentStep ? "✓" : i + 1}
             </div>
-            <span className="text-[11px] font-medium" style={{ color: i <= currentStep ? "hsl(var(--body))" : "hsl(var(--body))" }}>{s}</span>
-            {i < STEPS.length - 1 && <div className="w-6 h-px" style={{ background: i < currentStep ? "rgba(249,115,22,0.4)" : "hsl(var(--foreground) / 0.07)" }} />}
+            <span className="text-[11px] font-medium" style={{ color: i <= currentStep ? "rgba(255,255,255,0.7)" : "rgba(255,255,255,0.25)" }}>{s}</span>
+            {i < STEPS.length - 1 && <div className="w-6 h-px" style={{ background: i < currentStep ? "rgba(249,115,22,0.4)" : "rgba(255,255,255,0.07)" }} />}
           </div>
         ))}
       </div>
 
       <h1 className="text-[28px] font-[800] tracking-tight text-white">Create your account.</h1>
-      <p className="mt-1.5 text-[14px]" style={{ color: "hsl(var(--body))" }}>
+      <p className="mt-1.5 text-[14px]" style={{ color: "rgba(255,255,255,0.4)" }}>
         Your ICP engine starts in under 5 minutes.
       </p>
 
@@ -141,7 +141,7 @@ export default function Signup() {
               data-testid="signup-password-input"
               {...register("password", { onChange: e => setPassword(e.target.value) })}
             />
-            <button type="button" onClick={() => setShowPassword(s => !s)} className="absolute right-3 top-1/2 -translate-y-1/2" style={{ color: "hsl(var(--body))" }}>
+            <button type="button" onClick={() => setShowPassword(s => !s)} className="absolute right-3 top-1/2 -translate-y-1/2" style={{ color: "rgba(255,255,255,0.3)" }}>
               {showPassword ? <EyeOff className="h-4 w-4" strokeWidth={1.5} /> : <Eye className="h-4 w-4" strokeWidth={1.5} />}
             </button>
           </div>
@@ -149,7 +149,7 @@ export default function Signup() {
           {/* Password strength bar */}
           {password.length > 0 && (
             <div className="mt-2" data-testid="signup-password-strength">
-              <div className="h-1.5 w-full overflow-hidden rounded-full" style={{ background: "hsl(var(--foreground) / 0.06)" }}>
+              <div className="h-1.5 w-full overflow-hidden rounded-full" style={{ background: "rgba(255,255,255,0.06)" }}>
                 <div className="h-full rounded-full transition-all duration-500" style={{ width: `${strength.pct}%`, background: strength.color }} />
               </div>
               <p className="mt-1 text-[11px] font-semibold" style={{ color: strength.color }}>{strength.label}</p>
@@ -157,7 +157,7 @@ export default function Signup() {
           )}
         </div>
 
-        <label className="flex items-start gap-2.5 text-[13px]" style={{ color: "hsl(var(--body))" }}>
+        <label className="flex items-start gap-2.5 text-[13px]" style={{ color: "rgba(255,255,255,0.45)" }}>
           <input
             type="checkbox"
             className="mt-0.5 rounded"
@@ -180,20 +180,20 @@ export default function Signup() {
         </button>
       </form>
 
-      <div className="my-5 flex items-center gap-3 text-[12px]" style={{ color: "hsl(var(--body))" }}>
-        <div className="h-px flex-1" style={{ background: "hsl(var(--foreground) / 0.06)" }} />
+      <div className="my-5 flex items-center gap-3 text-[12px]" style={{ color: "rgba(255,255,255,0.2)" }}>
+        <div className="h-px flex-1" style={{ background: "rgba(255,255,255,0.06)" }} />
         or continue with
-        <div className="h-px flex-1" style={{ background: "hsl(var(--foreground) / 0.06)" }} />
+        <div className="h-px flex-1" style={{ background: "rgba(255,255,255,0.06)" }} />
       </div>
       <div className="grid grid-cols-2 gap-3">
         {["Google","Microsoft"].map(p => (
-          <button key={p} type="button" disabled={p === "Google" && (!terms || !googleDisclosureAccepted)} onClick={() => p === "Google" && terms && googleDisclosureAccepted && window.location.assign("/api/auth/google/start?intent=login&return_to=%2Fsignup")} className="h-10 rounded-xl text-[13px] font-medium disabled:cursor-not-allowed disabled:opacity-50" style={{ background: "hsl(var(--foreground) / 0.05)", color: "hsl(var(--body))", border: "1px solid hsl(var(--foreground) / 0.08)" }} data-testid={`signup-${p.toLowerCase()}-button`}>
+          <button key={p} type="button" disabled={p === "Google" && (!terms || !googleDisclosureAccepted)} onClick={() => p === "Google" && terms && googleDisclosureAccepted && window.location.assign("/api/auth/google/start?intent=login&return_to=%2Fsignup")} className="h-10 rounded-xl text-[13px] font-medium disabled:cursor-not-allowed disabled:opacity-50" style={{ background: "rgba(255,255,255,0.05)", color: "rgba(255,255,255,0.5)", border: "1px solid rgba(255,255,255,0.08)" }} data-testid={`signup-${p.toLowerCase()}-button`}>
             {p}
           </button>
         ))}
       </div>
-      <div className="mt-3 rounded-xl border border-orange-500/20 bg-orange-500/5 p-3 text-xs leading-relaxed" style={{ color: "hsl(var(--body))" }}>
-        <p>Choosing Google asks Google to share your profile and grant Smady full Gmail and Calendar access. This permits reading and sending Gmail and viewing, creating, and changing calendars; Google also permits permanent deletion of mail/calendars and calendar sharing. Smady workflows do not use deletion or calendar sharing. Tokens are encrypted, and short-lived access tokens go to n8n only for actions you request. Use email and password if you do not want these Google permissions; you can connect Google later from Profile.</p>
+      <div className="mt-3 rounded-xl border border-orange-500/20 bg-orange-500/5 p-3 text-xs leading-relaxed" style={{ color: "rgba(255,255,255,0.68)" }}>
+        <p>Choosing Google asks Google to share your profile and grant Smady Gmail and Calendar access. The Gmail permission allows reading, composing, sending, changing message labels, and moving messages to or from Trash; it does not allow immediate permanent deletion that bypasses Trash. Smady workflows do not change labels or move messages to or from Trash. The Calendar permission allows viewing, creating, and changing events, and also permits calendar sharing and deletion; Smady workflows do not use those extra calendar capabilities. Tokens are encrypted, and short-lived access tokens go to n8n only for actions you request. Use email and password if you do not want these Google permissions; you can connect Google later from Profile.</p>
         <label className="mt-2 flex cursor-pointer items-start gap-2">
           <input type="checkbox" checked={googleDisclosureAccepted} onChange={event => setGoogleDisclosureAccepted(event.target.checked)} className="mt-0.5 accent-orange-500" data-testid="signup-google-disclosure-checkbox" />
           <span>I understand and agree to the Google access described above before continuing.</span>
@@ -201,7 +201,7 @@ export default function Signup() {
         <p className="mt-1.5 text-center"><Link to="/privacy" className="underline">Privacy Policy</Link> · <Link to="/terms" className="underline">Terms of Service</Link></p>
         {!terms && <p className="mt-1 text-center text-orange-200/80">Agree to the Terms and Privacy Policy above to continue with Google.</p>}
       </div>
-      <p className="mt-5 text-center text-[13px]" style={{ color: "hsl(var(--body))" }}>
+      <p className="mt-5 text-center text-[13px]" style={{ color: "rgba(255,255,255,0.35)" }}>
         Already have an account?{" "}
         <Link to="/login" className="auth-link font-semibold" data-testid="signup-login-link">Log in</Link>
       </p>
