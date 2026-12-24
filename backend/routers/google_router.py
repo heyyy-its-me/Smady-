@@ -2,7 +2,7 @@ import logging
 import os
 import secrets
 from datetime import datetime, timedelta, timezone
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlencode
 from uuid import UUID
 
 import httpx
@@ -37,9 +37,9 @@ GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
 GOOGLE_USERINFO_URL = "https://openidconnect.googleapis.com/v1/userinfo"
 GOOGLE_REVOKE_URL = "https://oauth2.googleapis.com/revoke"
 GOOGLE_IDENTITY_SCOPES = "openid email profile"
-GOOGLE_GMAIL_SCOPE = "https://mail.google.com/"
-GOOGLE_CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar"
-GOOGLE_FULL_ACCESS_SCOPES = {GOOGLE_GMAIL_SCOPE, GOOGLE_CALENDAR_SCOPE}
+GOOGLE_GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.modify"
+GOOGLE_CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.events"
+GOOGLE_REQUIRED_SCOPES = {GOOGLE_GMAIL_SCOPE, GOOGLE_CALENDAR_SCOPE}
 GOOGLE_INTEGRATION_SCOPES = f"{GOOGLE_IDENTITY_SCOPES} {GOOGLE_GMAIL_SCOPE} {GOOGLE_CALENDAR_SCOPE}"
 GOOGLE_STATE_COOKIE = "google_oauth_state"
 GOOGLE_STATE_COOKIE_PATH = "/api/auth/google"
@@ -127,10 +127,13 @@ def _redirect(
     intent: str,
     return_to: str,
     reason: str | None = None,
+    login_connection_required: bool = False,
 ) -> RedirectResponse:
     if reason:
         path = "/profile" if intent == "connect" else return_to
         destination = f"{path}?google=error&reason={reason}"
+    elif intent == "login" and login_connection_required:
+        destination = "/profile?google=needs_connection"
     else:
         destination = "/profile?google=connected" if intent == "connect" else "/dashboard?google=connected"
     response = RedirectResponse(destination, status_code=302)
@@ -151,32 +154,10 @@ def _workspace_name(email: str) -> str:
     return domain.split(".", 1)[0].replace("-", " ").replace("_", " ").title() or "Personal workspace"
 
 
-def _google_login_start_url(redirect_uri: str) -> tuple[str, str]:
-    """Return the trusted frontend OAuth start URL and origin for this callback."""
-    parsed = urlsplit(redirect_uri)
-    try:
-        _ = parsed.port
-    except ValueError:
-        raise HTTPException(status_code=503, detail="Google sign-in is not configured correctly")
-    if (
-        parsed.scheme not in {"https", "http"}
-        or not parsed.hostname
-        or parsed.username is not None
-        or parsed.password is not None
-        or parsed.path != "/api/auth/google/callback"
-        or parsed.query
-        or parsed.fragment
-    ):
-        raise HTTPException(status_code=503, detail="Google sign-in is not configured correctly")
-    origin = f"{parsed.scheme}://{parsed.netloc}"
-    return f"{origin}/api/auth/google/start", origin
-
-
 @auth_router.get("/start")
 async def google_start(
     intent: str = "login",
     return_to: str = "/login",
-    frontend_origin: str | None = None,
     user: dict | None = Depends(get_optional_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -186,16 +167,9 @@ async def google_start(
         raise HTTPException(status_code=401, detail="Sign in before connecting Google")
     if intent == "connect" and user and not await customer_has_subscription_access(db, user.get("customer_id")):
         raise HTTPException(status_code=402, detail="Choose or renew a company subscription before connecting Google")
-    client_id, _client_secret, redirect_uri, _cipher = _google_settings(require_encryption=intent == "connect")
-    if intent == "login":
-        canonical_start_url, canonical_origin = _google_login_start_url(redirect_uri)
-        if frontend_origin != canonical_origin:
-            canonical_query = urlencode({
-                "intent": "login",
-                "return_to": return_to if return_to in {"/login", "/signup"} else "/login",
-                "frontend_origin": canonical_origin,
-            })
-            return RedirectResponse(f"{canonical_start_url}?{canonical_query}", status_code=302)
+    # Google sign-in also requests the Gmail and Calendar permissions used by
+    # Smady, so token encryption must be configured for both OAuth intents.
+    client_id, _client_secret, redirect_uri, _cipher = _google_settings(require_encryption=True)
     nonce = secrets.token_urlsafe(32)
     state = _encode_state(intent, nonce, user["id"] if intent == "connect" else None, return_to)
     query = urlencode(
@@ -203,14 +177,13 @@ async def google_start(
             "client_id": client_id,
             "redirect_uri": redirect_uri,
             "response_type": "code",
-            "scope": GOOGLE_INTEGRATION_SCOPES if intent == "connect" else GOOGLE_IDENTITY_SCOPES,
+            "scope": GOOGLE_INTEGRATION_SCOPES,
             "include_granted_scopes": "true",
             "prompt": "consent select_account" if intent == "connect" else "select_account",
+            "access_type": "offline",
             "state": state,
         }
     )
-    if intent == "connect":
-        query += "&access_type=offline"
     response = RedirectResponse(f"{GOOGLE_AUTH_URL}?{query}", status_code=302)
     response.set_cookie(
         GOOGLE_STATE_COOKIE,
@@ -243,9 +216,7 @@ async def google_callback(
         if not code:
             raise OAuthFlowError("oauth_code_missing")
 
-        client_id, client_secret, redirect_uri, cipher = _google_settings(
-            require_encryption=state_payload["intent"] == "connect"
-        )
+        client_id, client_secret, redirect_uri, cipher = _google_settings(require_encryption=True)
         async with httpx.AsyncClient(timeout=15) as client:
             token_response = await client.post(
                 GOOGLE_TOKEN_URL,
@@ -354,16 +325,6 @@ async def google_callback(
         if not user_row:
             raise OAuthFlowError("account_not_found")
 
-        if intent == "login":
-            await db.commit()
-            response = _redirect(intent, return_to)
-            set_auth_cookies(
-                response,
-                create_access_token(str(user_row.id), user_row.email),
-                create_refresh_token(str(user_row.id)),
-            )
-            return response
-
         account_by_user = (await db.execute(
             select(google_accounts).where(google_accounts.c.user_id == user_row.id)
         )).first()
@@ -384,14 +345,14 @@ async def google_callback(
             granted_scopes = set(scope_value.split())
         else:
             granted_scopes = set()
-        has_required_scopes = GOOGLE_FULL_ACCESS_SCOPES.issubset(granted_scopes)
+        has_required_scopes = GOOGLE_REQUIRED_SCOPES.issubset(granted_scopes)
         if intent == "connect" and not has_required_scopes:
             raise OAuthFlowError("integration_scopes_missing")
 
         same_google_account = bool(account_by_user and account_by_user.google_sub == google_sub)
         integration_connected = bool(
             account_by_user
-            and GOOGLE_FULL_ACCESS_SCOPES.issubset(set((account_by_user.scopes or "").split()))
+            and GOOGLE_REQUIRED_SCOPES.issubset(set((account_by_user.scopes or "").split()))
         )
         # A sign-in with another Google identity must not silently replace the
         # Gmail account a user previously connected in Profile.
@@ -429,6 +390,16 @@ async def google_callback(
             elif intent == "connect":
                 raise OAuthFlowError("refresh_token_missing")
 
+        if intent == "login":
+            await db.commit()
+            response = _redirect(intent, return_to, login_connection_required=not integration_connected)
+            set_auth_cookies(
+                response,
+                create_access_token(str(user_row.id), user_row.email),
+                create_refresh_token(str(user_row.id)),
+            )
+            return response
+
         await db.commit()
 
         response = _redirect(intent, return_to)
@@ -454,8 +425,8 @@ async def google_status(user: dict = Depends(get_current_user), db: AsyncSession
     )).first()
     granted_scopes = set((row.scopes or "").split()) if row else set()
     return {
-        "connected": bool(row and GOOGLE_FULL_ACCESS_SCOPES.issubset(granted_scopes)),
-        "needs_reconnect": bool(row and not GOOGLE_FULL_ACCESS_SCOPES.issubset(granted_scopes)),
+        "connected": bool(row and GOOGLE_REQUIRED_SCOPES.issubset(granted_scopes)),
+        "needs_reconnect": bool(row and not GOOGLE_REQUIRED_SCOPES.issubset(granted_scopes)),
         "email": row.email if row else None,
         "scopes": row.scopes.split() if row and row.scopes else [],
     }
@@ -505,7 +476,7 @@ async def n8n_google_token(
     )).first()
     if not row:
         raise HTTPException(status_code=404, detail="Google is not connected for this user")
-    if not GOOGLE_FULL_ACCESS_SCOPES.issubset(set((row.scopes or "").split())):
+    if not GOOGLE_REQUIRED_SCOPES.issubset(set((row.scopes or "").split())):
         raise HTTPException(status_code=409, detail="Reconnect Google to grant the required Gmail and Calendar permissions")
 
     now = datetime.now(timezone.utc)

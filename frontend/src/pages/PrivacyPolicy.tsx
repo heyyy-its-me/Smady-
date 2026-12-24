@@ -16,7 +16,7 @@ export default function PrivacyPolicy() {
           <li><strong>Service activity:</strong> feature usage, campaign and meeting status, timestamps, error/security records, and support communications.</li>
           <li><strong>Subscription information:</strong> company plan, Stripe customer/subscription identifiers, subscription status, billing-period dates, cancellation state, and any approved payment grace-period date. Stripe collects and processes payment-method details.</li>
           <li><strong>Google identity data:</strong> if you choose “Sign in with Google,” we receive your Google account's stable subject identifier, verified email, and basic profile information to authenticate you and associate the login with your Smady account.</li>
-          <li><strong>Google API authorization data:</strong> if you separately choose <strong>Profile → Connect Google</strong>. Google asks you to authorize the Gmail and Calendar access described on the screen. We receive and store OAuth access/refresh tokens and the granted scopes. The full Gmail and Calendar grants allow Smady to read and send email and read, create, and modify calendar events for features you request. Google also grants the technical ability to permanently delete Gmail messages and calendars and share calendars; Smady workflows do not use those extra capabilities. Tokens are encrypted at rest using an application-managed Fernet key.</li>
+          <li><strong>Google API authorization data:</strong> if you choose Google on Login/Signup, or separately choose <strong>Profile → Connect Google</strong> after using email/password. Google asks you to authorize the Gmail and Calendar access described on the screen. We receive and store OAuth access/refresh tokens and the granted scopes. The Gmail permission lets Smady read, compose, and send email, change message labels, and move messages to or from Trash; it does not allow immediate permanent deletion that bypasses Trash. Smady workflows do not change labels or move messages to or from Trash. The Calendar permission lets Smady read, create, modify, and delete events. Smady uses it for requested event actions. Tokens are encrypted at rest using an application-managed Fernet key. If Google completes sign-in without granting Gmail/Calendar scopes, you can use Profile to connect Google later.</li>
         </ul>
       </section>
 
@@ -30,7 +30,7 @@ export default function PrivacyPolicy() {
           <li>Store the resulting campaign/meeting status and link in Smady so you can see the outcome.</li>
           <li>Respond to support requests, prevent abuse, diagnose failures, and comply with legal obligations.</li>
         </ul>
-        <p>We do not use Google API data to serve advertising, sell it, or train generalized AI/ML models. The full-access grants are used only for the user-facing functions you request, and not to permanently delete mail or calendars or share calendars. We use Google data only as described here and as permitted by Google's applicable policies.</p>
+        <p>We do not use Google API data to serve advertising, sell it, or train generalized AI/ML models. The Gmail and Calendar permissions are used only for the user-facing functions you request. Smady does not permanently delete Gmail messages or calendars or share calendars. We use Google data only as described here and as permitted by Google's applicable policies.</p>
       </section>
 
       <section>
@@ -55,7 +55,7 @@ export default function PrivacyPolicy() {
       <section>
         <h2>5. Your choices, access, and deletion</h2>
         <ul>
-          <li>You can use email and password without granting Gmail/Calendar access. Google sign-in uses basic identity permissions. Connecting Gmail and Calendar is a separate choice.</li>
+          <li>You can use email and password without granting Gmail/Calendar access. Choosing Google on Login/Signup asks for those permissions in the same Google authorization flow. If Google completes sign-in without those scopes, you can connect later from Profile; canceling the entire Google authorization stops that sign-in attempt.</li>
           <li>You can disconnect Google in <strong>Profile → Google account</strong>. Smady attempts to revoke the Google refresh token and removes the stored integration credentials. You can also revoke Smady from your Google Account's third-party connections.</li>
           <li>You may request access, correction, or deletion of your Smady account and associated data by contacting the privacy address below. We will verify the request and explain any information we must retain by law or for security/legal purposes.</li>
           <li>You can stop a campaign or workflow before it is sent; once an email or calendar invitation has been delivered, deletion from Smady cannot retract it from recipients' accounts.</li>
