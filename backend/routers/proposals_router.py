@@ -20,6 +20,7 @@ from pydantic import BaseModel, field_validator
 from typing import Optional, List, Dict, Any
 from sqlalchemy import select, insert, update, text, and_, or_, func
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.exc import IntegrityError
 import uuid
 import os
 import httpx
@@ -122,6 +123,53 @@ def _serialize_proposal_result(row) -> dict:
         "meeting_id": None,
         "is_revision": False,
     }
+
+
+async def _get_or_create_proposal_request(db: AsyncSession, body, user: dict, configured: bool):
+    """Serialize a stable request key and reuse its existing receipt on retries."""
+    request_id = body.request_id
+    user_id = user["id"]
+    lock_key = f"proposal-result:{user_id}:{request_id}"
+    await db.execute(select(func.pg_advisory_xact_lock(func.hashtext(lock_key))))
+
+    existing_result = await db.execute(
+        select(proposal_results).where(
+            proposal_results.c.user_id == user_id,
+            proposal_results.c.request_id == request_id,
+        )
+    )
+    existing_row = existing_result.first()
+    if existing_row:
+        await db.commit()
+        return existing_row, False
+
+    try:
+        result = await db.execute(
+            insert(proposal_results).values(
+                user_id=user_id,
+                request_id=request_id,
+                lead_name=body.lead_name,
+                lead_email=body.lead_email,
+                proposal_json={},
+                final_status="submitted" if configured else "webhook_not_configured",
+            ).returning(proposal_results)
+        )
+        row = result.first()
+        await db.commit()
+        return row, True
+    except IntegrityError:
+        await db.rollback()
+        # The unique index also protects callers that do not use this lock.
+        existing_result = await db.execute(
+            select(proposal_results).where(
+                proposal_results.c.user_id == user_id,
+                proposal_results.c.request_id == request_id,
+            )
+        )
+        existing_row = existing_result.first()
+        if existing_row:
+            return existing_row, False
+        raise
 
 
 async def _get_user_lead_emails(db: AsyncSession, user_id: str) -> set:
@@ -402,34 +450,48 @@ async def proposal_callback(
         logger.info("Added proposal lead name from the callback field")
     
     try:
-        # Check if proposal already exists for this meeting_id
+        # Serialize callback retries. A partial unique index on meeting_id is the
+        # database-level backstop for writers that do not take this lock.
+        await db.execute(
+            select(func.pg_advisory_xact_lock(func.hashtext(f"proposal-review:{review_key}")))
+        )
         existing = await db.execute(
             select(public_proposal_review_log).where(
                 public_proposal_review_log.c.meeting_id == review_key
             )
         )
         existing_row = existing.first()
+        result_status = body.final_status
         
         if existing_row:
             if existing_row.user_id and str(existing_row.user_id) != str(owner_id):
                 raise HTTPException(status_code=409, detail="Meeting is already associated with another user")
-            # UPDATE: Keep the ID, update content and status
-            stmt = update(public_proposal_review_log).where(
-                public_proposal_review_log.c.id == existing_row.id
-            ).values(
-                user_id=owner_id,
-                customer_id=customer_id,
-                lead_email=body.lead_email,
-                proposal_json=body.proposal_json,
-                guardrail_errors=body.guardrail_errors or [],
-                final_status=body.final_status,
-                context_json=body.context_json,
-            ).returning(public_proposal_review_log.c.id)
-            
-            result = await db.execute(stmt)
-            proposal_id = result.scalar()
-            await db.commit()
-            logger.info("Updated proposal_review_log id=%s", proposal_id)
+            existing_status = str(existing_row.final_status or "").lower()
+            incoming_status = str(body.final_status or "").lower()
+            delivered_statuses = {"approved", "sent", "sent_after_revision"}
+            if existing_status in delivered_statuses and incoming_status not in delivered_statuses:
+                # A late retry must not reopen or reject a delivered proposal.
+                proposal_id = existing_row.id
+                result_status = existing_row.final_status
+                await db.commit()
+            else:
+                # UPDATE: Keep the ID, update content and status.
+                stmt = update(public_proposal_review_log).where(
+                    public_proposal_review_log.c.id == existing_row.id
+                ).values(
+                    user_id=owner_id,
+                    customer_id=customer_id,
+                    lead_email=body.lead_email,
+                    proposal_json=body.proposal_json,
+                    guardrail_errors=body.guardrail_errors or [],
+                    final_status=body.final_status,
+                    context_json=body.context_json,
+                ).returning(public_proposal_review_log.c.id)
+
+                result = await db.execute(stmt)
+                proposal_id = result.scalar()
+                await db.commit()
+                logger.info("Updated proposal_review_log id=%s", proposal_id)
         else:
             # INSERT: Create new row
             stmt = insert(public_proposal_review_log).values(
@@ -454,13 +516,36 @@ async def proposal_callback(
             "proposal_id": proposal_id,
             "user_id": str(owner_id),
             "meeting_id": review_key,
-            "final_status": body.final_status,
+            "final_status": result_status,
+            "duplicate": bool(existing_row),
             "stored_at": datetime.utcnow().isoformat(),
         }
     
     except HTTPException:
         await db.rollback()
         raise
+    except IntegrityError:
+        await db.rollback()
+        # Another writer may have won the unique-key race. Reuse that review row.
+        existing = await db.execute(
+            select(public_proposal_review_log).where(
+                public_proposal_review_log.c.meeting_id == review_key
+            )
+        )
+        existing_row = existing.first()
+        if existing_row and existing_row.user_id and str(existing_row.user_id) != str(owner_id):
+            raise HTTPException(status_code=409, detail="Meeting is already associated with another user")
+        if existing_row:
+            return {
+                "message": "Proposal callback was already stored",
+                "proposal_id": existing_row.id,
+                "user_id": str(owner_id),
+                "meeting_id": review_key,
+                "final_status": existing_row.final_status,
+                "duplicate": True,
+                "stored_at": datetime.utcnow().isoformat(),
+            }
+        raise HTTPException(status_code=409, detail="Proposal callback conflicts with an existing review record")
     except Exception:
         logger.error("Failed to persist proposal callback")
         await db.rollback()
@@ -842,6 +927,7 @@ async def reject_proposal(
 # ── POST /api/proposals/generate (existing app flow) ─────────────────────────
 
 class GenerateProposalRequest(BaseModel):
+    request_id: uuid.UUID
     lead_name: str
     lead_email: str
     proposal_template: str
@@ -855,27 +941,15 @@ class GenerateProposalRequest(BaseModel):
 @router.post("/generate")
 async def generate_proposal(body: GenerateProposalRequest, user: dict = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     await enforce_rate_limit(db, rate_limit_key("proposal-generation", str(user["id"])), 20, 3600)
-    request_id = uuid.uuid4()
     configured = is_webhook_configured("proposals")
     # Note: this row is just an app-side receipt of the request. The real reviewable
     # proposal is written directly into public.proposal_review_log by n8n's Postgres node
     # (n8n does NOT call back into this backend). Status "submitted" keeps this receipt
     # out of the "Needs Review" queue/count so it doesn't show as a false pending item.
-    result = await db.execute(
-        insert(proposal_results).values(
-            user_id=user["id"],
-            request_id=request_id,
-            lead_name=body.lead_name,
-            lead_email=body.lead_email,
-            proposal_json={},
-            final_status="submitted" if configured else "webhook_not_configured",
-        ).returning(proposal_results)
-    )
-    row = result.first()
-    await db.commit()
-    if configured:
+    row, created = await _get_or_create_proposal_request(db, body, user, configured)
+    if configured and created:
         await trigger_webhook("proposals", {
-            "request_id": str(request_id), "user_id": user["id"], "user_email": user["email"],
+            "request_id": str(body.request_id), "user_id": user["id"], "user_email": user["email"],
             "lead_name": body.lead_name, "lead_email": body.lead_email,
             "proposal_template": body.proposal_template, "key_points": body.key_points,
             "proposal_subject": body.proposal_subject, "proposal_body": body.proposal_body,

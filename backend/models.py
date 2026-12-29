@@ -1,5 +1,5 @@
 import uuid
-from sqlalchemy import Table, Column, String, Integer, Text, DateTime, Date, ForeignKey, Boolean, Numeric, BigInteger, ARRAY
+from sqlalchemy import Table, Column, String, Integer, Text, DateTime, Date, ForeignKey, Boolean, Numeric, BigInteger, ARRAY, Index
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.sql import func
 from database import metadata, DB_SCHEMA
@@ -107,6 +107,13 @@ proposal_results = Table(
     Column("updated_at", DateTime(timezone=True), server_default=func.now(), onupdate=func.now()),
     schema="public",
 )
+Index(
+    "uq_proposal_results_user_request",
+    proposal_results.c.user_id,
+    proposal_results.c.request_id,
+    unique=True,
+    postgresql_where=proposal_results.c.request_id.is_not(None),
+)
 
 # n8n-managed proposal review log — written by the Proposal Agent workflow.
 # Uses an INTEGER serial id (not UUID). meeting_id is the Fireflies transcript ID (text).
@@ -128,6 +135,12 @@ public_proposal_review_log = Table(
     Column("user_id", UUID(as_uuid=True), nullable=True),
     schema="public",
     extend_existing=True,
+)
+Index(
+    "uq_proposal_review_log_meeting_id",
+    public_proposal_review_log.c.meeting_id,
+    unique=True,
+    postgresql_where=public_proposal_review_log.c.meeting_id.is_not(None),
 )
 
 # Active pricing packages — read by n8n Proposal Agent and displayed in the app.

@@ -158,7 +158,7 @@ interface AppDataContextType {
   reviewQueue: Proposal[];
   pricingPackages: PricingPackage[];
   generatingProposal: boolean;
-  generateProposal: (data: { lead_name: string; lead_email: string; proposal_template: string; proposal_subject: string; proposal_body: string; quoted_price: number; valid_days?: number; key_points?: string }) => Promise<void>;
+  generateProposal: (data: { request_id: string; lead_name: string; lead_email: string; proposal_template: string; proposal_subject: string; proposal_body: string; quoted_price: number; valid_days?: number; key_points?: string }) => Promise<boolean>;
   approveProposal: (id: string | number) => Promise<void>;
   rejectProposal: (id: string | number, feedback: string) => Promise<void>;
   createPricingPackage: (data: { package_name: string; floor_price: number; ceiling_price: number; includes?: string; valid_days?: number; active?: boolean }) => Promise<void>;
@@ -507,16 +507,18 @@ export function AppDataProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const generateProposal = async (data: { lead_name: string; lead_email: string; proposal_template: string; proposal_subject: string; proposal_body: string; quoted_price: number; valid_days?: number; key_points?: string }) => {
+  const generateProposal = async (data: { request_id: string; lead_name: string; lead_email: string; proposal_template: string; proposal_subject: string; proposal_body: string; quoted_price: number; valid_days?: number; key_points?: string }): Promise<boolean> => {
     setGeneratingProposal(true);
     try {
       const { data: proposal } = await api.post("/proposals/generate", data);
-      setProposals((prev) => [proposal, ...prev]);
+      setProposals((prev) => [proposal, ...prev.filter((existing) => String(existing.id) !== String(proposal.id))]);
       if (proposal.final_status === "webhook_not_configured") {
         toast.error("Proposal webhook isn't configured yet. Add N8N_PROPOSALS_WEBHOOK_URL to draft proposals live.");
       }
+      return proposal.final_status !== "webhook_not_configured";
     } catch (e) {
       toast.error(formatApiError(e));
+      return false;
     } finally {
       setGeneratingProposal(false);
     }

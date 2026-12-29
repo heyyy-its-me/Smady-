@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Send, Clock, CheckCircle2, Eye, Check, X, AlertTriangle, Search, RefreshCw, ChevronDown, ChevronUp, Package, Plus, Pencil, Trash2 } from "lucide-react";
 import { PageHeader } from "@/layouts/PageHeader";
 import { FormCard } from "@/components/smady/FormCard";
@@ -482,6 +482,7 @@ const fallbackTemplates = ["Standard Growth Package", "Enterprise Rollout", "Sta
 
 export default function Proposals() {
   const { proposals, reviewQueue, pricingPackages, generatingProposal, generateProposal, approveProposal, rejectProposal, refreshMeetings } = useAppData();
+  const requestIdRef = useRef<string | null>(null);
   const [leadName, setLeadName] = useState("");
   const [leadEmail, setLeadEmail] = useState("");
   const [subject, setSubject] = useState("");
@@ -508,6 +509,7 @@ export default function Proposals() {
 
   const onGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (generatingProposal) return;
     if (!leadName || !leadEmail) {
       toast.error("Enter the lead's name and email first");
       return;
@@ -528,7 +530,9 @@ export default function Proposals() {
       toast.error("Valid days must be at least 1");
       return;
     }
-    await generateProposal({
+    requestIdRef.current ||= crypto.randomUUID();
+    const submitted = await generateProposal({
+      request_id: requestIdRef.current,
       lead_name: leadName,
       lead_email: leadEmail,
       proposal_template: template,
@@ -538,10 +542,13 @@ export default function Proposals() {
       valid_days: Number(validDays) || 30,
       key_points: notes,
     });
-    setSubject("");
-    setBody("");
-    setQuotedPrice("");
-    setNotes("");
+    if (submitted) {
+      requestIdRef.current = null;
+      setSubject("");
+      setBody("");
+      setQuotedPrice("");
+      setNotes("");
+    }
   };
 
   const onApprove = async (id: string | number) => {
