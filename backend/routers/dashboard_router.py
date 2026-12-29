@@ -32,6 +32,50 @@ async def _flatten_user_leads(db: AsyncSession, uid: str):
     return all_leads, leads_by_day
 
 
+async def _campaign_performance_for_user(db: AsyncSession, user_id) -> list[dict]:
+    result = await db.execute(
+        select(
+            outreach_campaigns.c.name,
+            func.count(outreach_emails.c.id).label("sent_count"),
+        )
+        .select_from(outreach_campaigns)
+        .outerjoin(
+            outreach_emails,
+            (outreach_campaigns.c.id == outreach_emails.c.campaign_id)
+            & (outreach_emails.c.status == "sent"),
+        )
+        .where(outreach_campaigns.c.user_id == user_id)
+        .group_by(outreach_campaigns.c.id, outreach_campaigns.c.name)
+        .order_by(func.count(outreach_emails.c.id).desc())
+        .limit(10)
+    )
+    return [
+        {"name": row.name or "Untitled", "emails": row.sent_count or 0}
+        for row in result.fetchall()
+    ]
+
+
+async def _proposal_status_count_for_user(db: AsyncSession, user_id, statuses: list[str]) -> int:
+    result = await db.execute(
+        select(func.count()).select_from(public_proposal_review_log).where(
+            public_proposal_review_log.c.user_id == user_id,
+            public_proposal_review_log.c.final_status.in_(statuses),
+        )
+    )
+    return result.scalar() or 0
+
+
+async def _lead_count_for_user_and_request(db: AsyncSession, user_id, request_id) -> int:
+    result = await db.execute(
+        select(lead_results.c.total_count).where(
+            lead_results.c.request_id == str(request_id),
+            lead_results.c.user_id == user_id,
+        )
+    )
+    row = result.first()
+    return (row.total_count if row else 0) or 0
+
+
 @router.get("/stats")
 async def dashboard_stats(user: dict = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     uid = str(user["id"])
@@ -219,15 +263,14 @@ async def get_history(user: dict = Depends(get_current_user), db: AsyncSession =
     )
     lead_run_history = []
     for r in runs_r.fetchall():
-        count_r = await db.execute(select(lead_results.c.total_count).where(lead_results.c.request_id == str(r.request_id)))
-        count_row = count_r.first()
+        lead_count = await _lead_count_for_user_and_request(db, uid, r.request_id)
         lead_run_history.append({
             "id": str(r.id),
             "request_id": str(r.request_id),
             "type": "leads",
             "status": r.status,
             "filters": r.filters or {},
-            "lead_count": (count_row.total_count if count_row else 0) or 0,
+            "lead_count": lead_count,
             "created_at": r.created_at.isoformat(),
         })
 
@@ -383,12 +426,6 @@ async def reports_analytics(user: dict = Depends(get_current_user), db: AsyncSes
     leads_by_country = get_top_n_with_other(country_counts, 6)
     leads_by_industry = get_top_n_with_other(industry_counts, 6)
 
-    # Ensure at least some placeholder data if empty
-    if not leads_by_country:
-        leads_by_country = [{"name": "No data", "value": 1}]
-    if not leads_by_industry:
-        leads_by_industry = [{"name": "No data", "value": 1}]
-
     # --- Meeting conversion comparison (this week vs last) ---
     this_week_start = today - timedelta(days=6)
     last_week_start = today - timedelta(days=13)
@@ -432,46 +469,20 @@ async def reports_analytics(user: dict = Depends(get_current_user), db: AsyncSes
         "totalPerWeek": tw_total,
     }
 
-    # --- Campaign performance (real data) ---
-    # Use aggregation query to get campaign performance directly
-    camp_perf_r = await db.execute(
-        select(
-            outreach_campaigns.c.name,
-            func.count(outreach_emails.c.id).label("sent_count")
-        )
-        .select_from(outreach_campaigns)
-        .outerjoin(
-            outreach_emails,
-            (outreach_campaigns.c.id == outreach_emails.c.campaign_id) & 
-            (outreach_emails.c.status == "sent")
-        )
-        .where(outreach_campaigns.c.user_id == user["id"])
-        .group_by(outreach_campaigns.c.id, outreach_campaigns.c.name)
-        .order_by(func.count(outreach_emails.c.id).desc())
-        .limit(10)
-    )
-    campaign_perf = []
-    for row in camp_perf_r.fetchall():
-        campaign_perf.append({
-            "name": row.name or "Untitled",
-            "emails": row.sent_count or 0,
-        })
+    # --- Campaign performance (strictly scoped to the authenticated user) ---
+    campaign_perf = await _campaign_performance_for_user(db, user["id"])
 
     # --- Proposal quality (from public.proposal_review_log) ---
-    needs_review_r = await db.execute(
-        select(func.count()).select_from(public_proposal_review_log).where(
-            public_proposal_review_log.c.final_status.in_(["needs_review", "Needs Review"])
-        )
+    needs_review_count = await _proposal_status_count_for_user(
+        db, user["id"], ["needs_review", "Needs Review"]
     )
-    after_revision_r = await db.execute(
-        select(func.count()).select_from(public_proposal_review_log).where(
-            public_proposal_review_log.c.final_status == "sent_after_revision"
-        )
+    after_revision_count = await _proposal_status_count_for_user(
+        db, user["id"], ["sent_after_revision"]
     )
     proposal_quality = {
-        "needs_review_count": needs_review_r.scalar() or 0,
+        "needs_review_count": needs_review_count,
         "sent_count": n8n_approved,
-        "after_revision_count": after_revision_r.scalar() or 0,
+        "after_revision_count": after_revision_count,
         "approval_rate_first_pass": round(n8n_approved / max(n8n_props_total, 1) * 100),
     }
 

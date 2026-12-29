@@ -8,7 +8,6 @@ import { ComparisonCard } from "@/components/smady/ComparisonCard";
 import { DataTable, type Column } from "@/components/smady/DataTable";
 import { StatusBadge } from "@/components/smady/Badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { funnelData, outreachOverTime, leadsByCountry, leadsByIndustry, meetingConversion, campaignPerformance } from "@/mock/reports";
 import { toast } from "@/components/ui/sonner";
 import { useAppData } from "@/context/AppDataContext";
 import { api, formatApiError } from "@/lib/api";
@@ -37,18 +36,20 @@ export default function Reports() {
   const [campaignPage, setCampaignPage] = useState(0);
   const ITEMS_PER_PAGE = 5;
 
-  // Real analytics state — falls back to mock data if unavailable
+  // Account analytics are loaded from the authenticated backend endpoint.
   const [analytics, setAnalytics] = useState<Record<string, unknown> | null>(null);
   const [analyticsLoading, setAnalyticsLoading] = useState(true);
+  const [analyticsError, setAnalyticsError] = useState(false);
 
   const fetchAnalytics = useCallback(async () => {
     setAnalyticsLoading(true);
+    setAnalyticsError(false);
     try {
       const { data } = await api.get("/dashboard/analytics");
       setAnalytics(data);
     } catch (_e) {
-      // Falls back to mock data silently
       setAnalytics(null);
+      setAnalyticsError(true);
     } finally {
       setAnalyticsLoading(false);
     }
@@ -60,32 +61,43 @@ export default function Reports() {
     fetchAnalytics();
   }, [fetchHistory, fetchRealHistory, fetchAnalytics]);
 
-  // Use real data when available, fall back to mock
-  const realFunnel = analytics ? (analytics.funnel as typeof funnelData) : funnelData;
-  const realOutreach = analytics ? (analytics.outreach_over_time as Array<{label: string; [key: string]: string | number}>) : outreachOverTime.map((d: Record<string, unknown>) => ({
-    label: String(d.label || ""),
-    sent: typeof d.sent === 'number' ? d.sent : 0
-  }));
-  const realByCountry = analytics ? (analytics.leads_by_country as typeof leadsByCountry) : leadsByCountry;
-  const realByIndustry = analytics
-    ? ((analytics.leads_by_target_industry || analytics.leads_by_industry) as typeof leadsByIndustry)
-    : leadsByIndustry;
-  const realMeetingConv = analytics ? (analytics.meeting_conversion as typeof meetingConversion) : meetingConversion;
-  const realCampaigns = analytics ? (analytics.campaign_performance as typeof campaignPerformance) : campaignPerformance;
-  
-  // Proposals Lifecycle data for line chart (from analytics or fallback to mock)
-  const proposalsTimeSeriesData = analytics ? (analytics.proposals_this_month as Array<{
+  // Missing analytics are represented as empty account data; never inject sample metrics.
+  const realOutreach = Array.isArray(analytics?.outreach_over_time)
+    ? analytics.outreach_over_time as Array<{label: string; [key: string]: string | number}>
+    : [];
+  const realByCountry = Array.isArray(analytics?.leads_by_country)
+    ? analytics.leads_by_country as Array<{name: string; value: number}>
+    : [];
+  const industryData = analytics?.leads_by_target_industry ?? analytics?.leads_by_industry;
+  const realByIndustry = Array.isArray(industryData)
+    ? industryData as Array<{name: string; value: number}>
+    : [];
+  const realMeetingConv = analytics?.meeting_conversion as {
+    percent: number;
+    trend: "up" | "down";
+    thisWeek: number[];
+    lastWeek: number[];
+    totalPerWeek: number;
+  } | undefined;
+  const emptyMeetingConv = {
+    percent: 0,
+    trend: "down" as const,
+    thisWeek: Array(7).fill(0),
+    lastWeek: Array(7).fill(0),
+    totalPerWeek: 0,
+  };
+  const meetingConv = realMeetingConv ?? emptyMeetingConv;
+  const realCampaigns = Array.isArray(analytics?.campaign_performance)
+    ? analytics.campaign_performance as Array<{name: string; emails: number; [key: string]: unknown}>
+    : [];
+
+  const proposalsTimeSeriesData = (Array.isArray(analytics?.proposals_this_month) ? analytics.proposals_this_month : []) as Array<{
     label: string;
     generated: number;
     sent: number;
     accepted: number;
     pending: number;
-  }>) : [
-    { label: "Week 1", generated: 14, sent: 9, accepted: 6, pending: 3 },
-    { label: "Week 2", generated: 18, sent: 12, accepted: 8, pending: 4 },
-    { label: "Week 3", generated: 22, sent: 16, accepted: 11, pending: 5 },
-    { label: "Week 4", generated: 28, sent: 21, accepted: 15, pending: 7 },
-  ];
+  }>;
 
   const rows = (realCampaigns || []).map((c, i) => ({
     id: (c as Record<string, unknown>).id ? String((c as Record<string, unknown>).id) : `cp-${i}`,
@@ -266,6 +278,20 @@ export default function Reports() {
         }
       />
 
+      {analyticsError && (
+        <div className="mb-6 flex flex-col gap-3 rounded-xl border border-amber-300/50 bg-amber-50 p-4 text-sm text-amber-950 sm:flex-row sm:items-center sm:justify-between" role="alert" data-testid="reports-analytics-error">
+          <span>Account reports could not be loaded. No sample data is shown.</span>
+          <button
+            type="button"
+            className="min-h-9 rounded-lg border border-amber-700/30 px-3 font-semibold hover:bg-amber-100"
+            onClick={fetchAnalytics}
+            data-testid="reports-analytics-retry"
+          >
+            Try again
+          </button>
+        </div>
+      )}
+
       {/* Execution History — click leads rows to drill in */}
       {allHistoryRows.length > 0 && (
         <div className="mb-6 rounded-2xl bg-surface p-6 shadow-card">
@@ -357,15 +383,23 @@ export default function Reports() {
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-          <DonutChartCard title="Leads by Target Industry" data={realByIndustry} testId="reports-industry-donut" />
-          <DonutChartCard title="Leads by Country" data={realByCountry} testId="reports-country-donut" />
+          {realByIndustry.length > 0 ? (
+            <DonutChartCard title="Leads by Target Industry" data={realByIndustry} testId="reports-industry-donut" />
+          ) : (
+            <div className="flex min-h-[240px] items-center justify-center rounded-2xl bg-surface p-6 text-sm text-muted shadow-card" data-testid="reports-industry-empty">No lead industry data yet.</div>
+          )}
+          {realByCountry.length > 0 ? (
+            <DonutChartCard title="Leads by Country" data={realByCountry} testId="reports-country-donut" />
+          ) : (
+            <div className="flex min-h-[240px] items-center justify-center rounded-2xl bg-surface p-6 text-sm text-muted shadow-card" data-testid="reports-country-empty">No lead country data yet.</div>
+          )}
           <ComparisonCard
             title="Meeting Conversion Rate"
-            percent={realMeetingConv.percent}
-            trend={realMeetingConv.trend}
-            thisWeek={realMeetingConv.thisWeek}
-            lastWeek={realMeetingConv.lastWeek}
-            totalPerWeek={realMeetingConv.totalPerWeek}
+            percent={meetingConv.percent}
+            trend={meetingConv.trend}
+            thisWeek={meetingConv.thisWeek}
+            lastWeek={meetingConv.lastWeek}
+            totalPerWeek={meetingConv.totalPerWeek}
           />
         </div>
       )}
@@ -382,7 +416,7 @@ export default function Reports() {
         <div className="mt-6">
           <MultiLineChartCard
             title="Proposals Lifecycle"
-            subtitle={analytics ? "This month" : "Sample data"}
+            subtitle={analyticsError ? "Report data unavailable" : "This month"}
             data={proposalsTimeSeriesData}
             testId="reports-proposals-lifecycle"
           />
@@ -419,10 +453,10 @@ export default function Reports() {
               <div className="bg-white/60 rounded-xl -mx-6 -mb-6 mx-6 mb-6">
                 <MultiLineChartCard 
                   title="" 
-                  data={(analytics?.emailsOverTime as Array<{date: string; emails: number}>) ?? realOutreach.map((d: Record<string, unknown>) => ({
+                  data={realOutreach.map((d: Record<string, unknown>) => ({
                     label: String(d.label || ""),
                     emails: typeof d.sent === 'number' ? d.sent : 0
-                  }))} 
+                  }))}
                   testId="reports-outreach-chart"
                   chartHeight={180}
                   className="!bg-transparent !shadow-none !p-0"
@@ -447,7 +481,7 @@ export default function Reports() {
               <div className="bg-white/60 rounded-xl -mx-6 -mb-6 mx-6 mb-6">
                 <BarChartCard
                   title=""
-                  data={((analytics?.campaign_performance as Array<{name: string; emails: number}>) ?? campaignPerformance).map(c => ({
+                  data={realCampaigns.map(c => ({
                     label: c.name,
                     value: c.emails
                   }))}
@@ -464,7 +498,11 @@ export default function Reports() {
       <div className="mt-6 rounded-2xl bg-surface p-6 shadow-card">
         <h2 className="text-[15px] font-semibold text-ink">Campaign Performance</h2>
         <div className="mt-4">
-          <DataTable columns={campaignColumns} rows={paginatedCampaigns} testId="reports-campaign-table" />
+          {totalCampaigns === 0 ? (
+            <p className="py-8 text-center text-sm text-muted" data-testid="reports-campaign-empty">No campaign records for this account yet.</p>
+          ) : (
+            <DataTable columns={campaignColumns} rows={paginatedCampaigns} testId="reports-campaign-table" />
+          )}
         </div>
         {totalCampaigns > ITEMS_PER_PAGE && (
           <div className="mt-4 flex items-center justify-between border-t border-border pt-4">
