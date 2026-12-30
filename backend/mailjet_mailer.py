@@ -16,14 +16,68 @@ class MailerNotConfigured(Exception):
 
 
 def _settings() -> tuple[str, str, str, str, str]:
+    api_key, api_secret, from_email, from_name = _mailjet_settings()
+    frontend_url = os.environ.get("PUBLIC_FRONTEND_URL", "").strip().rstrip("/")
+    if not frontend_url:
+        raise MailerNotConfigured("Mailjet reset-email settings are incomplete")
+    return api_key, api_secret, from_email, from_name, frontend_url
+
+
+def _mailjet_settings() -> tuple[str, str, str, str]:
     api_key = os.environ.get("MAILJET_API_KEY", "").strip()
     api_secret = os.environ.get("MAILJET_API_SECRET", "").strip()
     from_email = os.environ.get("MAILJET_FROM_EMAIL", "").strip()
     from_name = os.environ.get("MAILJET_FROM_NAME", "Smady").strip() or "Smady"
-    frontend_url = os.environ.get("PUBLIC_FRONTEND_URL", "").strip().rstrip("/")
-    if not all((api_key, api_secret, from_email, frontend_url)):
-        raise MailerNotConfigured("Mailjet reset-email settings are incomplete")
-    return api_key, api_secret, from_email, from_name, frontend_url
+    if not all((api_key, api_secret, from_email)):
+        raise MailerNotConfigured("Mailjet sender settings are incomplete")
+    return api_key, api_secret, from_email, from_name
+
+
+async def send_signup_otp_email(recipient: str, code: str, expiry_minutes: int = 10) -> bool:
+    """Send a signup verification code using the existing Mailjet sender."""
+    try:
+        api_key, api_secret, from_email, from_name = _mailjet_settings()
+        text_part = (
+            f"Your Smady signup verification code is {code}.\n\n"
+            f"It expires in {expiry_minutes} minutes. If you did not request this code, you can ignore this email."
+        )
+        html_part = f"""<!doctype html>
+<html lang="en"><body style="font-family:Arial,Helvetica,sans-serif;color:#292524;">
+  <h1 style="font-size:22px;">Verify your Smady email</h1>
+  <p>Enter this code to finish creating your account:</p>
+  <p style="font-size:32px;font-weight:700;letter-spacing:8px;">{html.escape(code)}</p>
+  <p>This code expires in {expiry_minutes} minutes. If you did not request it, ignore this email.</p>
+</body></html>"""
+        payload = {
+            "Messages": [{
+                "From": {"Email": from_email, "Name": from_name},
+                "To": [{"Email": recipient}],
+                "Subject": "Your Smady signup verification code",
+                "TextPart": text_part,
+                "HTMLPart": html_part,
+                "CustomID": "smady-signup-otp",
+            }]
+        }
+        async with httpx.AsyncClient(timeout=15, auth=(api_key, api_secret)) as client:
+            response = await client.post(MAILJET_SEND_URL, json=payload)
+        if response.status_code >= 400:
+            logger.warning("Mailjet signup-code delivery failed (HTTP %s)", response.status_code)
+            return False
+        try:
+            messages = response.json().get("Messages", [])
+        except (ValueError, AttributeError):
+            logger.warning("Mailjet returned an unreadable signup-code response")
+            return False
+        if not messages or any(message.get("Status") != "success" for message in messages):
+            logger.warning("Mailjet did not accept a signup-code message")
+            return False
+        return True
+    except (MailerNotConfigured, httpx.HTTPError):
+        logger.warning("Mailjet signup-code delivery is unavailable")
+        return False
+    except Exception:
+        logger.warning("Mailjet signup-code delivery failed")
+        return False
 
 
 async def send_password_reset_email(recipient: str, reset_token: str) -> bool:

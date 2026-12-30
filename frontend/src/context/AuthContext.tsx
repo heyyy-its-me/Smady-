@@ -7,7 +7,9 @@ interface AuthContextType {
   isAuthenticated: boolean;
   authLoading: boolean;
   login: (email: string, password: string) => Promise<void>;
-  signup: (fullName: string, email: string, company: string, password: string) => Promise<void>;
+  signup: (fullName: string, email: string, company: string, password: string) => Promise<number>;
+  verifySignupOtp: (email: string, code: string) => Promise<void>;
+  resendSignupOtp: (email: string) => Promise<number>;
   logout: () => Promise<void>;
 }
 
@@ -37,7 +39,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signup = async (fullName: string, email: string, company: string, password: string) => {
     try {
       const { data } = await api.post("/auth/signup", { fullName, email, company, password });
+      return Number(data.resend_available_in || 0);
+    } catch (e) {
+      throw new Error(formatApiError(e));
+    }
+  };
+
+  const verifySignupOtp = async (email: string, code: string) => {
+    try {
+      const { data } = await api.post("/auth/signup/verify", { email, code });
       setUser(data);
+    } catch (e) {
+      throw new Error(formatApiError(e));
+    }
+  };
+
+  const resendSignupOtp = async (email: string) => {
+    try {
+      const { data } = await api.post("/auth/signup/resend-otp", { email });
+      return Number(data.resend_available_in || 0);
     } catch (e) {
       throw new Error(formatApiError(e));
     }
@@ -53,7 +73,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, isAuthenticated: !!user, authLoading, login, signup, logout }}>
+    <AuthContext.Provider value={{ user, isAuthenticated: !!user, authLoading, login, signup, verifySignupOtp, resendSignupOtp, logout }}>
       {children}
     </AuthContext.Provider>
   );

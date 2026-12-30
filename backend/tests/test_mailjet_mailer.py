@@ -103,3 +103,28 @@ def test_reset_email_reports_mailjet_rejection_without_exposing_response(monkeyp
     assert "test provider detail" not in caplog.text
     assert "private-recipient@example.net" not in caplog.text
     assert "private-reset-token" not in caplog.text
+
+
+def test_signup_otp_uses_the_existing_mailjet_sender(monkeypatch):
+    configure_mailjet(monkeypatch)
+    monkeypatch.delenv("PUBLIC_FRONTEND_URL", raising=False)
+
+    sent = asyncio.run(mailjet_mailer.send_signup_otp_email("person@example.net", "012345", 10))
+
+    assert sent is True
+    assert FakeMailjetClient.captured["url"] == "https://api.mailjet.com/v3.1/send"
+    assert FakeMailjetClient.captured["auth"] == ("test-mailjet-key", "test-mailjet-secret")
+    message = FakeMailjetClient.captured["payload"]["Messages"][0]
+    assert message["From"] == {"Email": "verified@example.com", "Name": "Smady Test"}
+    assert message["To"] == [{"Email": "person@example.net"}]
+    assert "012345" in message["TextPart"] and "012345" in message["HTMLPart"]
+
+
+def test_signup_otp_fails_closed_when_mailjet_sender_is_missing(monkeypatch):
+    configure_mailjet(monkeypatch)
+    monkeypatch.delenv("MAILJET_API_SECRET")
+
+    sent = asyncio.run(mailjet_mailer.send_signup_otp_email("person@example.net", "012345"))
+
+    assert sent is False
+    assert FakeMailjetClient.captured == {}

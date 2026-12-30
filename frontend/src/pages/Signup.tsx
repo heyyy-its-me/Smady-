@@ -34,12 +34,17 @@ function pwStrength(pw: string) {
 const STEPS = ["Your info", "Set password", "You're in"];
 
 export default function Signup() {
-  const { signup } = useAuth();
+  const { signup, verifySignupOtp, resendSignupOtp } = useAuth();
   const navigate = useNavigate();
   const [terms, setTerms] = useState(false);
   const [googleDisclosureAccepted, setGoogleDisclosureAccepted] = useState(false);
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [pendingEmail, setPendingEmail] = useState<string | null>(null);
+  const [otp, setOtp] = useState("");
+  const [resendAvailableIn, setResendAvailableIn] = useState(0);
+  const [verifyingOtp, setVerifyingOtp] = useState(false);
+  const [resendingOtp, setResendingOtp] = useState(false);
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get("google") === "error") {
@@ -47,6 +52,12 @@ export default function Signup() {
       window.history.replaceState({}, "", window.location.pathname);
     }
   }, []);
+
+  useEffect(() => {
+    if (resendAvailableIn <= 0) return;
+    const timer = window.setTimeout(() => setResendAvailableIn((remaining) => Math.max(0, remaining - 1)), 1000);
+    return () => window.clearTimeout(timer);
+  }, [resendAvailableIn]);
 
   const {
     register,
@@ -66,21 +77,59 @@ export default function Signup() {
   const strength = useMemo(() => pwStrength(password), [password]);
 
   const onSubmit = async (data: FormData) => {
-    let accountCreated = false;
     try {
-      await signup(data.fullName, data.email, data.company, data.password);
-      accountCreated = true;
-      const selectedPlan = new URLSearchParams(window.location.search).get("plan");
-      if (selectedPlan === "monthly" || selectedPlan === "six-month" || selectedPlan === "yearly") {
-        const { data: checkout } = await api.post<{ url: string }>("/billing/checkout", { plan_key: selectedPlan });
-        window.location.assign(checkout.url);
-        return;
-      }
-      toast.success("Account created — welcome to Smady!");
-      navigate("/dashboard");
+      const cooldown = await signup(data.fullName, data.email, data.company, data.password);
+      setPendingEmail(data.email.trim().toLowerCase());
+      setResendAvailableIn(cooldown);
+      toast.success("We sent a verification code to your email.");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Signup failed");
-      if (accountCreated) navigate("/billing");
+    }
+  };
+
+  const finishSignup = async () => {
+    const selectedPlan = new URLSearchParams(window.location.search).get("plan");
+    if (selectedPlan === "monthly" || selectedPlan === "six-month" || selectedPlan === "yearly") {
+      const { data: checkout } = await api.post<{ url: string }>("/billing/checkout", { plan_key: selectedPlan });
+      window.location.assign(checkout.url);
+      return;
+    }
+    toast.success("Account created — welcome to Smady!");
+    navigate("/dashboard");
+  };
+
+  const onVerifyOtp = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!pendingEmail || !/^\d{6}$/.test(otp)) {
+      toast.error("Enter the six-digit verification code.");
+      return;
+    }
+    setVerifyingOtp(true);
+    let accountVerified = false;
+    try {
+      await verifySignupOtp(pendingEmail, otp);
+      accountVerified = true;
+      await finishSignup();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Email verification failed");
+      if (accountVerified) navigate("/billing");
+    } finally {
+      setVerifyingOtp(false);
+    }
+  };
+
+  const onResendOtp = async () => {
+    if (!pendingEmail || resendAvailableIn > 0) return;
+    setResendingOtp(true);
+    try {
+      const cooldown = await resendSignupOtp(pendingEmail);
+      setResendAvailableIn(cooldown);
+      setOtp("");
+      toast.success("A new verification code was sent.");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not resend the code");
+    } finally {
+      setResendingOtp(false);
     }
   };
 
@@ -110,7 +159,7 @@ export default function Signup() {
         Your ICP engine starts in under 5 minutes.
       </p>
 
-      <form onSubmit={handleSubmit(onSubmit)} className="mt-6 space-y-3.5" data-testid="signup-form">
+      {!pendingEmail ? <form onSubmit={handleSubmit(onSubmit)} className="mt-6 space-y-3.5" data-testid="signup-form">
         <div>
           <label className="auth-label mb-1.5 block">Full Name</label>
           <input type="text" placeholder="Alex Morgan" className="auth-input h-11 w-full rounded-xl px-4 text-[14px]" data-testid="signup-fullname-input" {...register("fullName")} />
@@ -178,7 +227,34 @@ export default function Signup() {
         >
           {isSubmitting ? "Creating account…" : "Create Free Account"}
         </button>
-      </form>
+      </form> : <form onSubmit={onVerifyOtp} className="mt-6 space-y-4" data-testid="signup-otp-form">
+        <p className="text-sm leading-relaxed" style={{ color: "hsl(var(--body))" }}>
+          Enter the six-digit code sent to <strong className="text-white">{pendingEmail}</strong> to finish creating your account.
+        </p>
+        <label className="auth-label mb-1.5 block" htmlFor="signup-otp-input">Email verification code</label>
+        <input
+          id="signup-otp-input"
+          type="text"
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          pattern="[0-9]{6}"
+          maxLength={6}
+          value={otp}
+          onChange={(event) => setOtp(event.target.value.replace(/\D/g, "").slice(0, 6))}
+          className="auth-input h-12 w-full rounded-xl px-4 text-center text-xl tracking-[0.45em]"
+          data-testid="signup-otp-input"
+          required
+        />
+        <button type="submit" disabled={verifyingOtp || otp.length !== 6} className="auth-btn-primary h-11 w-full rounded-xl text-[14px] font-semibold" data-testid="signup-otp-verify-button">
+          {verifyingOtp ? "Verifying…" : "Verify email and create account"}
+        </button>
+        <button type="button" onClick={onResendOtp} disabled={resendAvailableIn > 0 || resendingOtp} className="w-full py-2 text-sm font-medium disabled:opacity-50" style={{ color: "hsl(var(--body))" }} data-testid="signup-otp-resend-button">
+          {resendingOtp ? "Sending…" : resendAvailableIn > 0 ? `Resend code in ${resendAvailableIn}s` : "Resend code"}
+        </button>
+        <button type="button" onClick={() => { setPendingEmail(null); setOtp(""); }} className="w-full py-1 text-xs underline" style={{ color: "hsl(var(--body))" }} data-testid="signup-otp-back-button">
+          Back to signup details
+        </button>
+      </form>}
 
       <div className="my-5 flex items-center gap-3 text-[12px]" style={{ color: "hsl(var(--body))" }}>
         <div className="h-px flex-1" style={{ background: "hsl(var(--foreground) / 0.06)" }} />

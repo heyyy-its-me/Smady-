@@ -278,6 +278,21 @@ password_reset_tokens = Table(
     schema=DB_SCHEMA,
 )
 
+signup_email_otps = Table(
+    "signup_email_otps", metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True, default=uuid.uuid4),
+    Column("email", String, nullable=False, unique=True),
+    Column("full_name", Text, nullable=False),
+    Column("company", Text, nullable=False),
+    Column("password_hash", String, nullable=False),
+    Column("otp_hash", String, nullable=False),
+    Column("attempts", Integer, nullable=False, server_default="0"),
+    Column("expires_at", DateTime(timezone=True), nullable=False),
+    Column("resend_available_at", DateTime(timezone=True), nullable=False),
+    Column("created_at", DateTime(timezone=True), server_default=func.now()),
+    schema=DB_SCHEMA,
+)
+
 icp_profiles = Table(
     "icp_profiles", metadata,
     Column("id", UUID(as_uuid=True), primary_key=True, default=uuid.uuid4),
