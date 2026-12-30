@@ -15,6 +15,7 @@ import { IcpHistoryPicker } from "@/components/smady/IcpHistoryPicker";
 import { normalizeSavedIndustries, TARGET_INDUSTRIES, industriesForTargets, OTHER_INDUSTRY, resolveOtherSelection } from "@/lib/industryTaxonomy";
 import { LEAD_COUNTRIES, LEAD_COUNTRY_SEARCH_ALIASES } from "@/lib/countries";
 import { buildIcpCountryPayload } from "@/lib/icpCountries";
+import { calculateIcpCompleteness, validateIcpDescriptions } from "@/lib/icpInputValidation";
 import type { ICPResult } from "@/types";
 
 const businessStages = ["Pre-Seed / Idea", "Early Stage (MVP)", "Growth", "Scale-up", "Enterprise / Mature"];
@@ -72,6 +73,11 @@ export default function ICPEngine() {
       toast.error("Please specify the other sub-industry");
       return;
     }
+    const descriptionError = validateIcpDescriptions(form.productDescription, form.companyDetails);
+    if (descriptionError) {
+      toast.error(descriptionError);
+      return;
+    }
     console.log("Generating ICP with filters enabled");
     await generateIcp(buildIcpInput());
     setGeneratedInSession(true);
@@ -93,13 +99,12 @@ export default function ICPEngine() {
     selectedSubIndustries.length ? selectedSubIndustries.join(", ") : selectedTargetIndustries.join(", ") || "target industries"
   } companies across ${selectedCountries.length ? selectedCountries.join(", ") : "selected regions"}.`;
 
-  const totalFields = 7;
-  const filledFields =
-    [form.productName, form.productDescription, form.companyName, form.companyDetails].filter(Boolean).length +
-    (selectedTargetIndustries.length > 0 ? 1 : 0) +
-    (selectedSubIndustries.length > 0 ? 1 : 0) +
-    (selectedCountries.length > 0 ? 1 : 0);
-  const completeness = Math.round((filledFields / totalFields) * 100);
+  const completeness = calculateIcpCompleteness({
+    ...form,
+    targetIndustryCount: selectedTargetIndustries.length,
+    subIndustryCount: selectedSubIndustries.length,
+    countryCount: selectedCountries.length,
+  });
 
   return (
     <div data-testid="icp-page" className="min-h-screen flex flex-col">

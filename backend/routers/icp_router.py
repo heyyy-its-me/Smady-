@@ -1,7 +1,8 @@
 import os
 import logging
+import re
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 from typing import List, Optional
 from sqlalchemy import select, insert, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,6 +15,18 @@ from auth import get_current_user, enforce_rate_limit, rate_limit_key
 
 router = APIRouter(prefix="/api/icp", tags=["icp"])
 logger = logging.getLogger(__name__)
+
+_ICP_NON_INFORMATIVE_WORDS = {
+    "a", "about", "an", "and", "are", "as", "at", "be", "based", "by", "company",
+    "do", "for", "from", "have", "in", "into", "is", "it", "make", "of", "on", "or",
+    "our", "provide", "sell", "service", "services", "solution", "solutions", "some",
+    "stuff", "the", "their", "there", "thing", "things", "to", "we", "with", "work",
+}
+
+
+def _informative_word_count(value: str) -> int:
+    words = (word.lower() for word in re.findall(r"[A-Za-z0-9]+", value))
+    return len({word for word in words if len(word) > 1 and word not in _ICP_NON_INFORMATIVE_WORDS})
 
 
 class ICPGenerateRequest(BaseModel):
@@ -28,6 +41,14 @@ class ICPGenerateRequest(BaseModel):
     industries: List[str] = []
     businessStage: str
     priority: str
+
+    @field_validator("productDescription", "companyDetails")
+    @classmethod
+    def require_specific_description(cls, value: str) -> str:
+        cleaned = value.strip()
+        if _informative_word_count(cleaned) < 4:
+            raise ValueError("Add at least four specific words describing the product or company")
+        return cleaned
 
 
 def serialize(row):
@@ -44,6 +65,7 @@ def _map_icp_result(
     analysis: dict,
     requested_target_industries: Optional[List[str]] = None,
     requested_sub_industries: Optional[List[str]] = None,
+    requested_geography: Optional[List[str]] = None,
 ) -> dict:
     """Maps the real ICP Engine API response to the ICPResult shape the frozen UI expects,
     plus the extra fields for the 'View Full Analysis' detail modal."""
@@ -52,20 +74,28 @@ def _map_icp_result(
     gtm = analysis.get("gtm_strategy") or {}
     secondary = analysis.get("secondary_icps") or []
     generated_target_industries = a.get("target_industries") or analysis.get("target_industries") or []
-    target_industries = list(dict.fromkeys([*(requested_target_industries or []), *generated_target_industries]))
+    target_industries = list(dict.fromkeys(
+        requested_target_industries if requested_target_industries else generated_target_industries
+    ))
     legacy_generated_industries = a.get("industries") or []
     if requested_target_industries:
         legacy_generated_industries = [item for item in legacy_generated_industries if item not in requested_target_industries]
     generated_sub_industries = a.get("sub_industries") or analysis.get("sub_industries") or legacy_generated_industries
-    sub_industries = list(dict.fromkeys([*(requested_sub_industries or []), *generated_sub_industries]))
+    sub_industries = list(dict.fromkeys(
+        requested_sub_industries if requested_sub_industries else generated_sub_industries
+    ))
     return {
         "targetIndustries": target_industries,
         "subIndustries": sub_industries,
         # Keep the old shape readable by any existing clients.
-        "industry": a.get("industries") or sub_industries or target_industries,
+        "industry": sub_industries or target_industries,
         "targetRoles": persona.get("role") or [],
         "companySize": [],  # ICP Engine API has no company-size field (confirmed) - Leads page has its own filter
-        "geography": gtm.get("target_countries") or [],
+        "geography": (
+            list(dict.fromkeys(requested_geography))
+            if requested_geography
+            else gtm.get("target_countries") or []
+        ),
         "painPoints": persona.get("pain_points") or [],
         "positioning": a.get("positioning"),
         "differentiator": a.get("differentiator"),
@@ -116,6 +146,7 @@ async def generate_icp(body: ICPGenerateRequest, user: dict = Depends(get_curren
     api_url = os.environ.get("ICP_ENGINE_API_URL", "").strip()
     payload = {
         "product_description": body.productDescription,
+        "company_details": body.companyDetails,
         "target_geography": ", ".join(body.countries) if body.countries else "Global",
         "business_stage": body.businessStage,
         "priority": body.priority,
@@ -134,7 +165,7 @@ async def generate_icp(body: ICPGenerateRequest, user: dict = Depends(get_curren
             resp.raise_for_status()
             analysis = resp.json()
         requested_sub_industries = body.subIndustries or (body.industries if not body.targetIndustries else [])
-        result = _map_icp_result(analysis, body.targetIndustries, requested_sub_industries)
+        result = _map_icp_result(analysis, body.targetIndustries, requested_sub_industries, body.countries)
         await _upsert_company_profile(db, user, body, analysis)
         status = "completed"
     except Exception:

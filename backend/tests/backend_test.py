@@ -152,8 +152,8 @@ class TestICP:
 
     def test_generate_returns_webhook_not_configured(self, client):
         r = client.post(f"{API}/icp/generate", json={
-            "productName": "TEST Product", "productDescription": "desc", "companyName": "TEST Co",
-            "companyDetails": "details", "countries": ["USA"], "industries": ["SaaS"]})
+            "productName": "TEST Product", "productDescription": "Software that automates sales follow up for small teams.", "companyName": "TEST Co",
+            "companyDetails": "We build business software for growing sales organizations.", "countries": ["USA"], "industries": ["SaaS"]})
         assert r.status_code == 200, r.text[:300]
         d = r.json()
         assert d["status"] == "webhook_not_configured"
@@ -200,7 +200,8 @@ class TestICP:
 
     def test_generate_requires_auth(self):
         r = requests.post(f"{API}/icp/generate", json={
-            "productName": "a", "productDescription": "b", "companyName": "c", "companyDetails": "d"})
+            "productName": "Test", "productDescription": "Software that automates sales follow up for small teams.", "companyName": "Test Co",
+            "companyDetails": "We build business software for growing sales organizations."})
         assert r.status_code == 401
 
 
@@ -398,8 +399,8 @@ class TestIsolation:
         owner = new_client()
         login(owner)
         rid = owner.post(f"{API}/icp/generate", json={
-            "productName": "TEST Iso P", "productDescription": "d", "companyName": "c",
-            "companyDetails": "cd"}).json()["request_id"]
+            "productName": "TEST Iso P", "productDescription": "Software that automates sales follow up for small teams.", "companyName": "Test Co",
+            "companyDetails": "We build business software for growing sales organizations."}).json()["request_id"]
         other = new_client()
         email = f"TEST_iso2_{uuid.uuid4().hex[:8]}@example.com"
         other.post(f"{API}/auth/signup", json={
